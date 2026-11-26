@@ -189,9 +189,12 @@ var state = {
   previewToolbar: true,
   toolbarIcons: null,
   /* 工具栏按钮表与显示名：默认走 FE.TOOLBAR_DEFAULT / FE.TOOLBAR_BUTTONS，
-   * 导入带 foxy.toolbar 的布局包后换成主题自带的（纯预览，不写进任何 Foxy 文件）。 */
+   * 导入 foxy.toolbar 后换成源文档的按钮与名称，可在工具栏页独立编辑和导出。 */
   toolbarConfig: null,
   toolbarLabels: null,
+  toolbarRaw: null,       // 独立 foxy.toolbar 原文与编辑模型
+  toolbarPreviewActive: {}, // 工具栏页的临时激活态，不导出
+  folderResources: null,  // 当前包内布局实际配对的资源与提示
   previewFontFamily: null,
   previewFontName: null,
   previewFontCoverage: null,
@@ -1335,6 +1338,28 @@ FE.checkVariantMask = checkVariantMask;
 /* 修饰键状态外观（SKILL.md「Modifier State Appearance」）：
  * modifierStates 只对带 modifier 的键生效，槽位 off/oneshot/locked，
  * 每槽只能写 icon / label；icon 可以是内置名、icons 映射里的名字或内联载荷。 */
+/* 图标名解析链：内置名 → 内联载荷（svg:/xml: 或无前缀标记）→ profile/共享 icons 映射。
+ * 都不命中时 SKILL.md 规定「不渲染图标、回落文本」，App 也照常加载，所以这里只回一个
+ * 描述问题的字符串给调用方决定级别，不自己报错。 */
+function iconNameProblem(name, scope) {
+  if (name == null) return null;
+  if (typeof name !== 'string') return '必须是字符串';
+  if (!name) return '不能是空字符串（要清空图标请写 null）';
+  if (FE.ICONS.indexOf(name) >= 0) return null;
+  if (FE.isInlineIcon(name) || FE.isBareIconMarkup(name)) {
+    return FE.iconMarkupFromPayload(name) ? null : '的载荷内容为空或无有效标记';
+  }
+  if (hasOwnProp(iconMapOf(scope), name)) return null;
+  /* 主题包的布局常把 my.* 图标放在同级的 definitions/default.json 里（蓝狐狸就是这样），
+   * 布局单独打开时本来就没有那份映射 —— 只警告，才能照常保存与导出。 */
+  return '引用了未定义的图标: ' + name + '（预览回落文本；自定义图标名须在 profile 或共享 icons 映射里定义）';
+}
+/* 键定义与布局按键上的 icon：只查第一层（按键本身），手势里的 icon 由 checkGesture 管。 */
+function checkKeyIcon(obj, where, warnFn, scope) {
+  if (!isPlainObject(obj) || !hasOwnProp(obj, 'icon')) return;
+  var p = iconNameProblem(obj.icon, scope);
+  if (p) warnFn(where + '.icon ' + p, { code: 'unknown-icon' });
+}
 function checkModifierStates(obj, where, err, warnFn, effModifier, scope) {
   if (!isPlainObject(obj) || !hasOwnProp(obj, 'modifierStates')) return;
   var ms = obj.modifierStates;
@@ -1372,7 +1397,11 @@ function checkModifierStates(obj, where, err, warnFn, effModifier, scope) {
         return;
       }
       if (!hasOwnProp(iconMapOf(scope), ic)) {
-        err(sw + '.icon 引用了未定义的图标: ' + ic + '（自定义图标名须在 profile 或共享 icons 映射里定义）',
+        /* 这是**警告**不是错误：SKILL.md 规定未定义的名字「不渲染图标」、回落文本，
+         * App 也照常加载。主题包的布局常把 my.* 图标放在同级的 definitions/default.json
+         * 里（蓝狐狸就是这样），布局单独打开时本来就没有那份映射 —— 判成错误会让人
+         * 以为文件坏了；级别定成 warn 才能照常保存与导出。 */
+        warnFn(sw + '.icon 引用了未定义的图标: ' + ic + '（预览回落文本；自定义图标名须在 profile 或共享 icons 映射里定义）',
           { code: 'unknown-icon' });
       }
     }
@@ -1387,7 +1416,8 @@ function refNameOf(placement) {
   return (isPlainObject(placement) && typeof placement.ref === 'string') ? placement.ref : '内联按键';
 }
 
-function checkGestureRefs(container, where, err, profile, scope) {
+function checkGestureRefs(container, where, err, profile, scope, warnFn) {
+  warnFn = warnFn || function () {};
   var acts = scope ? scope.actions : ((state.profile && isPlainObject(state.profile.actions)) ? state.profile.actions : {});
   var macros = scope ? scope.macros : ((state.profile && isPlainObject(state.profile.macros)) ? state.profile.macros : {});
   function checkOne(g, gw) {
@@ -1419,6 +1449,9 @@ function checkGestureRefs(container, where, err, profile, scope) {
       else g.actions.forEach(function (a, i) { validateAction(a, gw + '.actions[' + i + ']', err, profile); });
     }
     if (g.type != null) validateAction(g, gw, err, profile);
+    /* 手势里直接写的 icon（变体 / override 常用）引用未定义名字时同样只提示不报错：
+     * 图标映射可能来自同级的共享定义文件（见 checkModifierStates 处的说明）。 */
+    checkKeyIcon(g, gw, warnFn, scope);
     if (g.start != null) validateAction(g.start, gw + '.start', err, profile);
     if (g.end != null) validateAction(g.end, gw + '.end', err, profile);
     if (g.endAction != null) validateAction(g.endAction, gw + '.endAction', err, profile);
@@ -1553,8 +1586,9 @@ FE.validateProfile = function (profile) {
       else if (typeof kd.ref === 'string' && !lookupDef(kd.ref, scope)) err('按键定义 “' + kn + '” 的 ref 无法解析: ' + kd.ref);
       if (kd.ref === kn) err('按键定义 “' + kn + '” 引用了自身');
       if (kd.hold != null && kd.longPress != null) err('按键定义 “' + kn + '” 同时定义了 hold 与 longPress');
-      checkGestureRefs(kd, '按键定义 “' + kn + '”', err, profile, scope);
+      checkGestureRefs(kd, '按键定义 “' + kn + '”', err, profile, scope, warn);
       checkKeyModifier(kd, '按键定义 “' + kn + '”', err);
+      checkKeyIcon(kd, '按键定义 “' + kn + '”', warn, scope);
       /* 状态外观只对带 modifier 的键生效：用解析后的有效 modifier 判断，
        * 免得把从 ref 继承来的 modifier 误报成「没有 modifier」。 */
       var kdEffMod = evalKeyRef(kn, NEUTRAL_STATUS, null, scope).eff.modifier;
@@ -1563,13 +1597,14 @@ FE.validateProfile = function (profile) {
         kd.variants.forEach(function (v, vi) {
           if (!isPlainObject(v)) { err('按键定义 “' + kn + '” 的变体 ' + vi + ' 不是对象'); return; }
           checkKeyModifier(v, '按键定义 “' + kn + '” 变体 ' + vi, err);
+          checkKeyIcon(v, '按键定义 “' + kn + '” 变体 ' + vi, warn, scope);
           /* 变体抑制只对「布局里的按键」有意义：按键定义没有可屏蔽的继承来源。 */
           if (v.remove === true) err('按键定义 “' + kn + '” 变体 ' + vi + ' 的 remove 只能用在布局里的按键上（按键定义没有可屏蔽的继承变体）', { code: 'variant-mask-not-in-placement' });
           checkModifierStates(v, '按键定义 “' + kn + '” 变体 ' + vi, err, warn, kdEffMod, scope);
           if (typeof v.ref === 'string' && !lookupDef(v.ref, scope)) err('按键定义 “' + kn + '” 变体 ' + vi + ' 的 ref 无法解析: ' + v.ref);
           if (v.when != null && !isPlainObject(v.when)) err('按键定义 “' + kn + '” 变体 ' + vi + ' 的 when 必须是对象');
           else if (isPlainObject(v.when)) validateCondition(v.when.rime, '按键定义 “' + kn + '” 变体 ' + vi + ' 的条件', err, warn, reportOptionName);
-          checkGestureRefs(v, '按键定义 “' + kn + '” 变体 ' + vi, err, profile, scope);
+          checkGestureRefs(v, '按键定义 “' + kn + '” 变体 ' + vi, err, profile, scope, warn);
         });
       }
       });
@@ -1793,33 +1828,37 @@ FE.validateProfile = function (profile) {
       if (ev.cycle) err(full + ' 引用链存在循环: ' + ev.cycle, { code: 'ref-cycle' });
       if (ev.eff.tap == null) err(full + '（' + refNameOf(k) + '）解析后缺少点击动作 tap', { code: 'no-tap' });
       if (ev.eff.hold != null && ev.eff.longPress != null) err(full + '（' + refNameOf(k) + '）同时定义了 hold 与 longPress', { code: 'hold-longpress' });
-      checkGestureRefs(k, full, err, profile, scope);
+      checkGestureRefs(k, full, err, profile, scope, warn);
       checkKeyModifier(k, full, err);
+      checkKeyIcon(k, full, warn, scope);
       var placeEffMod = ev.eff.modifier;
       checkModifierStates(k, full, err, warn, placeEffMod, scope);
       if (Array.isArray(k.variants)) k.variants.forEach(function (v, vi) {
         if (!isPlainObject(v)) { err(full + ' 的变体 ' + vi + ' 不是对象', { code: 'variant-not-object' }); return; }
         checkKeyModifier(v, full + ' 变体 ' + vi, err);
+        checkKeyIcon(v, full + ' 变体 ' + vi, warn, scope);
         checkVariantMask(v, full + ' 变体 ' + vi, err);
         checkModifierStates(v, full + ' 变体 ' + vi, err, warn, placeEffMod, scope);
         if (typeof v.ref === 'string' && !lookupDef(v.ref, scope)) err(full + ' 变体 ' + vi + ' 的 ref 无法解析: ' + v.ref, { code: 'unresolved-ref' });
         if (v.when != null && !isPlainObject(v.when)) err(full + ' 变体 ' + vi + ' 的 when 必须是对象', { code: 'variant-not-object' });
         else if (isPlainObject(v.when)) validateCondition(v.when.rime, full + ' 变体 ' + vi + ' 的条件', err, warn, reportOptionName);
-        checkGestureRefs(v, full + ' 变体 ' + vi, err, profile, scope);
+        checkGestureRefs(v, full + ' 变体 ' + vi, err, profile, scope, warn);
       });
       if (isPlainObject(k.override)) {
-        checkGestureRefs(k.override, full + ' override', err, profile, scope);
+        checkGestureRefs(k.override, full + ' override', err, profile, scope, warn);
+        checkKeyIcon(k.override, full + ' override', warn, scope);
         checkKeyModifier(k.override, full + ' override', err);
         checkModifierStates(k.override, full + ' override', err, warn, placeEffMod, scope);
         if (Array.isArray(k.override.variants)) k.override.variants.forEach(function (v, vi) {
           if (!isPlainObject(v)) { err(full + ' override 变体 ' + vi + ' 不是对象', { code: 'variant-not-object' }); return; }
+          checkKeyIcon(v, full + ' override 变体 ' + vi, warn, scope);
           checkKeyModifier(v, full + ' override 变体 ' + vi, err);
           checkVariantMask(v, full + ' override 变体 ' + vi, err);
           checkModifierStates(v, full + ' override 变体 ' + vi, err, warn, placeEffMod, scope);
           if (typeof v.ref === 'string' && !lookupDef(v.ref, scope)) err(full + ' override 变体 ' + vi + ' 的 ref 无法解析: ' + v.ref, { code: 'unresolved-ref' });
           if (v.when != null && !isPlainObject(v.when)) err(full + ' override 变体 ' + vi + ' 的 when 必须是对象', { code: 'variant-not-object' });
           else if (isPlainObject(v.when)) validateCondition(v.when.rime, full + ' override 变体 ' + vi + ' 的条件', err, warn, reportOptionName);
-          checkGestureRefs(v, full + ' override 变体 ' + vi, err, profile, scope);
+          checkGestureRefs(v, full + ' override 变体 ' + vi, err, profile, scope, warn);
         });
       }
       /* 三个布尔状态共 8 种组合，逐一验证最终引用、tap 与手势冲突。 */
@@ -2891,6 +2930,7 @@ function snapshot() {
   return JSON.stringify({
     layout: state.profile,
     popup: state.popupProfile || null,
+    toolbar: { raw: state.toolbarRaw, config: state.toolbarConfig, labels: state.toolbarLabels, icons: state.toolbarIcons, source: state.folderToolbar },
     theme: state.themeProfile || null,
     symbol: {
       profiles: state.symbolProfiles || null,
@@ -2961,6 +3001,13 @@ function restoreSnapshot(s) {
     state.symbolLegacy = null;
     state.symbolProfile = null;
   }
+  var toolbar = o.toolbar || {};
+  state.toolbarRaw = toolbar.raw || null;
+  state.toolbarConfig = toolbar.config || null;
+  state.toolbarLabels = toolbar.labels || null;
+  state.toolbarIcons = toolbar.icons || null;
+  state.folderToolbar = toolbar.source || null;
+  if (FE.resetToolbarPreviewState) FE.resetToolbarPreviewState();
   state.jsonDirty = false;
   var names = Object.keys(state.profile.layouts);
   if (!state.profile.layouts[state.layoutName]) {
@@ -3133,7 +3180,10 @@ function autosave() {
       previewToolbar: state.previewToolbar !== false,
       toolbarIcons: state.toolbarIcons || null,
       toolbarConfig: state.toolbarConfig || null,
-      toolbarLabels: state.toolbarLabels || null
+      toolbarLabels: state.toolbarLabels || null,
+      toolbarRaw: state.toolbarRaw || null,
+      folderToolbar: state.folderToolbar || null,
+      folderDefsPath: state.folderDefsPath || null
     }));
     state.saveStatus = 'saved';
     state.savedAt = Date.now();
@@ -3466,6 +3516,7 @@ function activateTab(id) {
   if (id === 'tab-keys') renderKeysTab();
   if (id === 'tab-popup' && FE.renderPopupTab) FE.renderPopupTab();
   if (id === 'tab-theme' && FE.renderThemeTab) FE.renderThemeTab();
+  if (id === 'tab-toolbar' && FE.renderToolbarTab) FE.renderToolbarTab();
   if (id === 'tab-symbols' && FE.renderSymbolsTab) FE.renderSymbolsTab();
   /* 预览区在「符号面板」页与其它页显示**不同东西**，所以跨这条边界时要重画。
    * 判定用"两个页签是否都在/都不在符号页"，避免同区内来回切做无谓重渲染。 */
@@ -6644,6 +6695,7 @@ function renderAll() {
   /* 主题页与符号页（各自模块未加载时静默跳过，与 popup 同一套守卫写法） */
   if (FE.renderThemeTab) FE.renderThemeTab();
   if (FE.renderSymbolsTab) FE.renderSymbolsTab();
+  if (FE.renderToolbarTab) FE.renderToolbarTab();
 }
 
 function renderOps() {
@@ -6753,8 +6805,11 @@ function readFileText(file) {
 
 /* 把识别结果装入编辑器：合并共享定义 → 自包含 profile → 自动关联弹出菜单 */
 function loadFromFolderPlan(plan, layoutPath) {
-  var built = FE.buildProfileFromPlan(plan, layoutPath, state.folderDefsPath);
+  var resources = FE.resourcesForLayout(plan, layoutPath || (plan.layouts[0] && plan.layouts[0].path));
+  var defsPath = resources.definitionsList.some(function (entry) { return entry.path === state.folderDefsPath; }) ? state.folderDefsPath : null;
+  var built = FE.buildProfileFromPlan(plan, layoutPath, defsPath);
   if (!built) { setOpStatus('该文件夹里没有可用的布局文件', 'error'); return false; }
+  state.popupProfile = null;
   /* 先关联弹出菜单（它内部会渲染一次），随后用新布局再渲染一次 */
   if (built.popupMatch && built.popupMatch.covered > 0 && FE.loadPopupProfileText) {
     FE.loadPopupProfileText(built.popupMatch.entry.text, built.popupMatch.entry.name);
@@ -6770,6 +6825,7 @@ function loadFromFolderPlan(plan, layoutPath) {
   state.layoutName = state.profile.layouts['default'] ? 'default'
     : (Object.keys(state.profile.layouts)[0] || null);
   state.sel = null;
+  state.folderResources = FE.applyPackageResources ? FE.applyPackageResources(resources) : null;
   state.history = [];
   state.future = [];
   afterChange();
@@ -6789,7 +6845,7 @@ function renderFolderOps() {
   if (hintTxt) { clearEl(hintTxt); if (state.folderHint) hintTxt.append(state.folderHint); }
   if (!box || !sel) return;
   var plan = state.folderPlan;
-  if (!plan || !plan.layouts.length) { box.hidden = true; if (rep) clearEl(rep); return; }
+  if (!plan || !plan.layouts.length || !FE.resourcesForLayout || !FE.buildProfileFromPlan) { box.hidden = true; if (rep) clearEl(rep); return; }
   box.hidden = false;
   clearEl(sel);
   plan.layouts.forEach(function (it) {
@@ -6800,7 +6856,7 @@ function renderFolderOps() {
    * 与布局 profile 的选择器相互独立（见 SKILL.md）。只有一份时整行隐藏。 */
   var defsSel = $('op-folder-defs'), defsRow = $('op-folder-defs-row');
   if (defsSel && defsRow) {
-    var dl = plan.definitionsList || [];
+    var dl = FE.resourcesForLayout(plan, state.folderLayoutPath).definitionsList;
     defsRow.hidden = dl.length <= 1;
     clearEl(defsSel);
     dl.forEach(function (it) { defsSel.appendChild(h('option', { value: it.path }, it.path)); });
@@ -6811,24 +6867,37 @@ function renderFolderOps() {
   rep.className = 'status ' + (plan.errors.length ? 'warn' : 'ok');
   var built = FE.buildProfileFromPlan(plan, state.folderLayoutPath, state.folderDefsPath);
   var parts = [FE.describePlan(plan)];
-  if (state.folderToolbar) parts.push('工具栏 ' + state.folderToolbar.count + ' 个图标');
+  if (state.folderToolbar) parts.push('工具栏 ' + state.folderToolbar.path + '（' + state.folderToolbar.count + ' 个图标）');
+  if (state.folderResources && state.folderResources.theme.path) parts.push('配色 ' + state.folderResources.theme.path);
   if (built && built.report.keys.length) {
     parts.push('并入共享键 ' + built.report.keys.length +
       (built.report.overridden.length ? '（本地覆盖 ' + built.report.overridden.length + '）' : ''));
   }
   if (built && built.report.macros.length) parts.push('宏 ' + built.report.macros.length + ' 个');
   if (built && built.report.icons && built.report.icons.length) parts.push('共享图标 ' + built.report.icons.length + ' 个');
+  if (built && built.functionIcons.imported.length) parts.push('功能键 SVG ' + built.functionIcons.imported.length + ' 个');
   if (built && built.popupMatch && built.popupMatch.covered > 0) {
     parts.push('弹出菜单 ' + built.popupMatch.entry.name + '（覆盖 ' +
       built.popupMatch.covered + '/' + built.popupMatch.total + ' 个 popupKey）');
   }
   rep.append('✓ ' + parts.join(' · '));
+  if (built && built.functionIcons) {
+    built.functionIcons.imported.concat(built.functionIcons.bindings).forEach(function (binding) {
+      rep.append(h('div', { class: 'dim' }, binding.name + ' ← ' + binding.path));
+    });
+    built.functionIcons.warnings.forEach(function (warning) { rep.append(h('div', { class: 'st-warn' }, warning)); });
+  }
   if (built && built.popupMatch && built.popupMatch.missing.length) {
     rep.append(h('div', { class: 'st-warn' },
       '弹出菜单里缺少这些 popupKey：' + built.popupMatch.missing.join('、')));
   }
   plan.errors.forEach(function (e) { rep.append(h('div', { class: 'st-warn' }, '· ' + e)); });
   plan.warnings.forEach(function (w) { rep.append(h('div', { class: 'st-warn' }, '· ' + w)); });
+  if (state.folderResources) {
+    state.folderResources.warnings.concat(state.folderResources.assets.warnings).forEach(function (w) { rep.append(h('div', { class: 'st-warn' }, w)); });
+  }
+  var missingIcons = (state.validation.issues || []).filter(function (issue) { return issue.code === 'unknown-icon'; });
+  if (missingIcons.length) rep.append(h('div', { class: 'st-warn' }, '有 ' + missingIcons.length + ' 处图标引用未定义，预览回落文字；请在校验详情查看名称与位置。'));
 }
 FE.renderFolderOps = renderFolderOps;
 
@@ -6963,7 +7032,9 @@ function initToolbar() {
    * 按文本读会得到乱码；它们保留 file 引用，由上层按扩展名处理。 */
   function filesToEntries(files) {
     return Promise.all(files.map(function (f) {
-      if (!/\.json$/i.test(f.name || '')) {
+      /* SVG 也要文本：工具栏图标按文件名匹配后直接渲染（见 applySvgAssetsFromPlan）。
+       * 字体与位图只登记 file，不读文本。 */
+      if (!/\.json$/i.test(f.name || '') && !/\.svg$/i.test(f.name || '')) {
         return { name: f.name, path: f.webkitRelativePath || f.name, text: null, file: f };
       }
       return readFileText(f).then(function (text) {
@@ -6999,57 +7070,101 @@ function initToolbar() {
     try { dirInput.click(); } catch (e) { /* 被拦掉则依赖提示行按钮 */ }
   }
 
-  /* 把布局包里的 foxy.toolbar 装进工具栏预览：按钮表 → state.toolbarConfig，
-   * 每个按钮的 icon / activeIcon → state.toolbarIcons（与「导入图标」同一份结构）。
-   * 纯预览：不写进布局 JSON，也不参与校验。 */
-  function applyToolbarFromPlan(plan) {
-    var list = (plan && plan.toolbars) || [];
-    if (!list.length || !FE.toolbarModelFromFile) return null;
-    var tb = list[0];
+  /* 工具栏是独立文档；布局包与单文件入口共用安装逻辑。 */
+  function installToolbarEntry(tb) {
+    if (!tb || !FE.toolbarModelFromFile || !FE.toolbarStoreFromDoc) return null;
     var model = FE.toolbarModelFromFile(tb.data);
-    if (!model) {
-      setOpStatus('工具栏文件 ' + tb.name + ' 里没有可用的按钮表（toolbars.main / expanded 均为空）', 'warn');
-      return null;
-    }
+    if (!model) return null;
     var bag = {};
     Object.keys(model.icons).forEach(function (id) {
-      var it = model.icons[id];
-      var icon = it.icon && FE.iconMarkupFromPayload ? FE.iconMarkupFromPayload(it.icon) : null;
-      var activeIcon = it.activeIcon && FE.iconMarkupFromPayload ? FE.iconMarkupFromPayload(it.activeIcon) : null;
-      if (icon || activeIcon) bag[id] = { icon: icon, activeIcon: activeIcon };
+      var it = model.icons[id], icon = FE.iconMarkupFromPayload(it.icon), active = FE.iconMarkupFromPayload(it.activeIcon);
+      if (icon || active) bag[id] = { icon: icon, activeIcon: active };
     });
-    state.toolbarConfig = model.config;
-    state.toolbarLabels = model.labels;
-    state.toolbarIcons = bag;
-    state.folderToolbar = { name: tb.name, count: Object.keys(bag).length, unknownIds: model.unknownIds };
-    model.warnings.forEach(function (w) { setOpStatus('工具栏：' + w, 'warn'); });
-    /* 工具栏在布局载入之后才应用，这里补一次渲染，否则预览停在上一个工具栏 */
-    if (FE.renderPreviewOnly) FE.renderPreviewOnly();
+    state.toolbarConfig = model.config; state.toolbarLabels = model.labels; state.toolbarIcons = bag;
+    state.toolbarRaw = FE.toolbarStoreFromDoc(tb.data, tb.name);
+    state.folderToolbar = { name: tb.name, path: tb.path, count: Object.keys(bag).length, unknownIds: model.unknownIds };
+    if (FE.resetToolbarPreviewState) FE.resetToolbarPreviewState();
     return state.folderToolbar;
   }
-
+  function applyToolbarFromPlan(plan) {
+    return installToolbarEntry(((plan && plan.toolbars) || [])[0]);
+  }
   FE.applyToolbarFromPlan = applyToolbarFromPlan;
-
-  /* 布局包里的非 JSON 资源：字体交给主题页的符号字体链路（.otf/.ttf/.ttc/.otc），
-   * 图片只计数（它们是主题预览图，不影响布局渲染）。 */
-  function applyAssetsFromPlan(plan) {
-    var out = { fonts: 0, images: 0, other: [] };
-    ((plan && plan.assets) || []).forEach(function (a) {
-      if (/^\.(otf|ttf|ttc|otc)$/i.test(a.ext) && a.file && FE.importSymbolFontFile) {
-        out.fonts++;
-        try {
-          FE.importSymbolFontFile(a.file).then(function (r) {
-            if (r && r.message) setOpStatus('主题字体：' + r.message, 'ok');
-          }).catch(function () { /* 字体载入失败不影响布局导入 */ });
-        } catch (e) { /* 忽略：字体是附加资源 */ }
-      } else if (/^\.(jpg|jpeg|png|webp|gif|svg)$/i.test(a.ext)) {
-        out.images++;
-      } else out.other.push(a.name);
+  function applyToolbarEntries(entries) {
+    var entry = null;
+    (entries || []).some(function (en) {
+      if (!en || en.text == null) return false;
+      var cls = FE.classifyFoxyFile(en.text, en.path || en.name || '');
+      if (cls.kind !== 'toolbar' || !FE.toolbarModelFromFile(cls.data)) return false;
+      entry = { data: cls.data, name: en.name || 'toolbar.json', path: en.path || en.name }; return true;
     });
+    if (!entry) return { ok: false, message: '没有识别到有效工具栏文档（需要 toolbars.main 或 expanded 数组）' };
+    var report;
+    mutate(function () { report = installToolbarEntry(entry); });
+    return { ok: true, count: report.count, unknownIds: report.unknownIds, message: '' };
+  }
+  FE.applyToolbarEntries = applyToolbarEntries;
+
+  /* 字体只取当前子包的一份；切包先清旧字体，避免异步回调或缺文件留下旧外观。 */
+  function applyAssetsFromPlan(plan) {
+    var out = { fonts: 0, images: 0, warnings: [] };
+    var assets = (plan && plan.assets) || [];
+    var fonts = assets.filter(function (a) { return /^\.(otf|ttf|ttc|otc)$/i.test(a.ext); });
+    out.images = assets.filter(function (a) { return /^\.(svg|jpg|jpeg|png|webp|gif)$/i.test(a.ext); }).length;
+    if (FE.clearSymbolFont) FE.clearSymbolFont();
+    if (fonts.length > 1) out.warnings.push('当前子包有多份字体，预览使用 ' + fonts[0].path);
+    if (fonts.length && fonts[0].file && FE.importSymbolFontFile) {
+      out.fonts = 1;
+      var activePath = state.folderLayoutPath;
+      FE.importSymbolFontFile(fonts[0].file).then(function (result) {
+        if (state.folderLayoutPath !== activePath || !result || result.stale) return;
+        if (!result.ok) { out.warnings.push('字体载入失败：' + (result.message || fonts[0].name)); if (FE.renderFolderOps) FE.renderFolderOps(); }
+      }).catch(function (error) {
+        if (state.folderLayoutPath === activePath) { out.warnings.push('字体载入失败：' + error.message); if (FE.renderFolderOps) FE.renderFolderOps(); }
+      });
+    } else if (fonts.length) out.warnings.push('字体需重新选择文件夹才能恢复预览：' + fonts[0].name);
     return out;
   }
-
   FE.applyAssetsFromPlan = applyAssetsFromPlan;
+  function applyThemeFromPlan(plan) {
+    var list = (plan && plan.themes) || [], pick = list[0];
+    if (!pick || !FE.loadThemeProfileText) return { name: null, count: 0 };
+    var ok = FE.loadThemeProfileText(pick.text, pick.name);
+    if (!ok) return { name: null, count: list.length, error: '配色文件 ' + pick.path + ' 载入失败' };
+    if (FE.refreshThemeNameHint) FE.refreshThemeNameHint();
+    return { name: (state.themeProfile && state.themeProfile.name) || pick.name, path: pick.path, count: list.length };
+  }
+  FE.applyThemeFromPlan = applyThemeFromPlan;
+
+  /* 散装 SVG 只按明确的工具栏文件名表匹配，且仅补 JSON 未提供的图标。
+   * 不从文件名猜造布局的 my.* 映射。 */
+  function applySvgAssetsFromPlan(plan) {
+    var out = { count: 0, matched: [], unmatched: [], skipped: [] };
+    if (!FE.importToolbarIcons || !FE.toolbarIconMatch) return out;
+    var svgs = ((plan && plan.assets) || []).filter(function (a) { return a.ext === '.svg' && a.text; });
+    svgs.sort(function (a, b) { return Number(/\/工具栏\//.test(b.path)) - Number(/\/工具栏\//.test(a.path)) || a.path.localeCompare(b.path); });
+    var seen = {}, entries = [];
+    svgs.forEach(function (a) {
+      var match = FE.toolbarIconMatch(a.name);
+      if (!match) { out.unmatched.push(a.path); return; }
+      var field = match.active ? 'activeIcon' : 'icon', key = match.id + ':' + field;
+      if (seen[key] || (state.toolbarIcons && state.toolbarIcons[match.id] && state.toolbarIcons[match.id][field])) return;
+      seen[key] = true; entries.push({ name: a.name, text: a.text });
+    });
+    if (entries.length) { var report = FE.importToolbarIcons(entries); out.matched = report.ok; out.count = report.ok.length; out.skipped = report.skipped; }
+    return out;
+  }
+  FE.applySvgAssetsFromPlan = applySvgAssetsFromPlan;
+  FE.applyPackageResources = function (resources) {
+    state.toolbarRaw = null; state.toolbarConfig = null; state.toolbarLabels = null; state.toolbarIcons = null; state.folderToolbar = null;
+    state.themeProfile = null; state.themeFileName = 'theme.json';
+    if (FE.resetToolbarPreviewState) FE.resetToolbarPreviewState();
+    var toolbar = applyToolbarFromPlan(resources);
+    var theme = applyThemeFromPlan(resources);
+    var icons = applySvgAssetsFromPlan(resources);
+    var assets = applyAssetsFromPlan(resources);
+    return { root: resources.root, toolbar: toolbar, theme: theme, icons: icons, assets: assets, warnings: resources.warnings.concat(theme.error ? [theme.error] : []) };
+  };
 
   /* 用一整包文件装入编辑器；pickName 指定优先载入哪个布局 */
   function importPackage(entries, pickName) {
@@ -7066,16 +7181,18 @@ function initToolbar() {
     if (!pick) pick = plan.layouts[0];
     if (!loadFromFolderPlan(plan, pick.path)) return false;
     hideFolderHint();
-    /* 工具栏与字体是「整包资源」，只在整包导入时应用一次；
-     * 之后用「包内布局」下拉切换布局不会重放（避免覆盖用户手选的图标）。 */
-    var tbRep = applyToolbarFromPlan(plan);
-    var assetRep = applyAssetsFromPlan(plan);
+    var resources = state.folderResources;
+    var tbRep = resources.toolbar, assetRep = resources.assets, thRep = resources.theme, iconRep = resources.icons;
     var rep = FE.inspectJsonText(pick.text);
     var note = rep.total ? '（该文件已自动修复 ' + rep.total + ' 处语法问题）' : '';
     var extra = '';
     if (tbRep) extra += ' · 工具栏 ' + tbRep.count + ' 个图标';
+    if (iconRep.count) extra += ' · SVG 图标 ' + iconRep.count + ' 个';
     if (assetRep.fonts) extra += ' · 字体 ' + assetRep.fonts + ' 个';
-    setOpStatus('已识别布局包：载入 ' + pick.path + note + ' —— ' + FE.describePlan(plan) + extra, 'ok');
+    if (thRep.name) extra += ' · 主题配色 ' + thRep.name;
+    var missing = state.validation.issues.filter(function (issue) { return issue.code === 'unknown-icon'; }).length;
+    if (missing) extra += ' · ' + missing + ' 处图标引用缺定义（见校验详情）';
+    setOpStatus('已识别布局包：载入 ' + pick.path + note + ' —— ' + FE.describePlan(plan) + extra, missing ? 'warn' : 'ok');
     setJsonStatus('✓ 已导入 ' + pick.name + '（已合并共享定义' +
       (state.folderDefsPath ? ' ' + state.folderDefsPath : '') + '）', 'ok');
     return true;
@@ -7103,6 +7220,7 @@ function initToolbar() {
   }
 
   $('op-import').addEventListener('click', function () { $('op-import-file').click(); });
+  $('op-import-folder').addEventListener('click', function () { $('op-import-dir-file').click(); });
   $('op-import-file').addEventListener('change', function () {
     var files = this.files ? Array.prototype.slice.call(this.files) : [];
     this.value = '';
@@ -7151,10 +7269,34 @@ function initToolbar() {
         var typeMsg = explicitType
           ? '文件类型为 ' + explicitType + '，不是 foxy.keyboard-layout'
           : (cls.error || '无法判断文件类型');
+        var badExtra = badRep.total ? '（检测到 ' + badRep.total + ' 处可修复问题）' : '';
+        /* 工具栏与主题不是「坏布局」：分别转交各自页签，别把原文塞进布局 JSON 卡片
+         * 让人以为是语法错误（那时卡片里还会挂出一份与当前布局无关的 JSON）。 */
+        if (cls.data != null && cls.kind === 'toolbar' && FE.applyToolbarEntries) {
+          var tbRes = FE.applyToolbarEntries([{ name: file.name, path: file.name, text: text }]);
+          if (tbRes && tbRes.ok) {
+            setOpStatus('已导入工具栏 ' + file.name + '：载入 ' + tbRes.count + ' 个按钮图标'
+              + (tbRes.unknownIds && tbRes.unknownIds.length
+                ? '；' + tbRes.unknownIds.length + ' 个自定义按钮（' + tbRes.unknownIds.join('、') + '）' : '')
+              + ' —— 可在「工具栏」页签里调整顺序与名称', 'ok');
+            setJsonStatus('✓ 已导入工具栏 ' + file.name, 'ok');
+          } else {
+            setOpStatus('未导入工具栏 ' + file.name + '：' + ((tbRes && tbRes.message) || '没有可用的按钮表'), 'error');
+          }
+          return;
+        }
+        if (cls.data != null && cls.kind === 'theme' && FE.loadThemeProfileText) {
+          if (FE.loadThemeProfileText(text, file.name)) {
+            if (FE.refreshThemeNameHint) FE.refreshThemeNameHint();
+            setOpStatus('已导入主题配色 ' + file.name + '，预览已按新配色重画（在「主题」页签里继续编辑）', 'ok');
+          } else {
+            setOpStatus('未导入主题 ' + file.name + '：' + (state.lastParseError || '主题 JSON 不合法'), 'error');
+          }
+          return;
+        }
         var badTa = $('json-editor');
         if (badTa) { badTa.value = text; state.jsonDirty = true; }
         checkJsonText();
-        var badExtra = badRep.total ? '（检测到 ' + badRep.total + ' 处可修复问题）' : '';
         setOpStatus('未导入 ' + file.name + '：' + typeMsg + badExtra + '；当前布局保持不变', 'error');
         setJsonStatus('✗ ' + file.name + ' 未作为布局应用：' + typeMsg + badExtra, 'error');
         return;
@@ -7945,6 +8087,9 @@ function boot() {
         if (FE.isPlainObject(d2.toolbarIcons)) state.toolbarIcons = d2.toolbarIcons;
         if (FE.isPlainObject(d2.toolbarConfig)) state.toolbarConfig = d2.toolbarConfig;
         if (FE.isPlainObject(d2.toolbarLabels)) state.toolbarLabels = d2.toolbarLabels;
+        if (FE.isPlainObject(d2.toolbarRaw)) state.toolbarRaw = d2.toolbarRaw;
+        if (FE.isPlainObject(d2.folderToolbar)) state.folderToolbar = d2.folderToolbar;
+        if (typeof d2.folderDefsPath === 'string') state.folderDefsPath = d2.folderDefsPath;
       }
     }
   } catch (e2) { /* 忽略 */ }

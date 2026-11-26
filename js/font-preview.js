@@ -21,6 +21,7 @@
 
   var FONT_VAR = '--kb-preview-font';
   var fontSeq = 0;
+  var fontImportSeq = 0;
 
   function st() { return FE.state || {}; }
 
@@ -33,6 +34,7 @@
           var reader = new FileReader();
           reader.onload = function () { resolve(reader.result || null); };
           reader.onerror = function () { resolve(null); };
+          reader.onabort = function () { resolve(null); };
           if (typeof reader.readAsArrayBuffer === 'function') {
             reader.readAsArrayBuffer(file);
             return;
@@ -199,11 +201,20 @@
     } catch (e) { /* 桩环境无布局引擎 */ }
   }
 
-  /* 导入字体文件。返回 Promise<{ok, family, coverage, message, report}>。
-   * 即使注册/解析都失败也 resolve —— UI 只需要一句人话。 */
+  /* 导入字体文件。返回 Promise<{ok, stale, family, coverage, message, report}>。
+   * 旧请求只返回 stale，不改状态、不提示成功；读失败保留当前预览字体。
+   * 字体注册/覆盖度解析仍可失败并回退，不阻断已读到的字体预览。 */
   FE.importSymbolFontFile = function (file) {
+    var request = ++fontImportSeq;
     var name = String((file && file.name) || '字体文件');
     return readArrayBuffer(file).then(function (buffer) {
+      if (request !== fontImportSeq) return { ok: false, stale: true, message: '' };
+      if (!buffer || !buffer.byteLength) {
+        return {
+          ok: false, stale: false,
+          message: '无法读取字体文件 ' + name + '；未更改当前预览字体，请重新选择文件。'
+        };
+      }
       var base = name.replace(/\.[^.]+$/, '');
       /* 文件名可能是纯中文（水彩包就是「字体图标.otf」），`[^\w-]` 会把整段清空，
        * 留下 'foxy-preview-1-' 这种可读性很差的 family 名 → 清空时退回 'font'。 */
@@ -260,7 +271,7 @@
       }
       if (typeof FE.renderPreviewOnly === 'function') FE.renderPreviewOnly();
       return {
-        ok: true, family: family, coverage: coverage,
+        ok: true, stale: false, family: family, coverage: coverage,
         message: msg, report: report, registered: registered
       };
     });
@@ -286,6 +297,7 @@
   }
 
   FE.clearSymbolFont = function () {
+    ++fontImportSeq;
     var s = st();
     if (s.previewFontFontFace && typeof document !== 'undefined' && document.fonts &&
         typeof document.fonts.delete === 'function') {

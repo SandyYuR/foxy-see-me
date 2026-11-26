@@ -1805,3 +1805,23 @@ button.kb-key:focus-visible { outline: 3px solid var(--accent); outline-offset: 
   .chip, .gedit-key { position: relative; }
   .drag-handle { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; flex-shrink: 0; color: var(--text-dim); }
 }
+
+/* 工具栏编辑器：局部列表与两态图标样本。 */
+.tb-list { display: grid; gap: 6px; }
+.tb-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; }
+.tb-icon-pair { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.tb-icon-state { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; }
+.tb-icon-state .icon-list-preview { width: 28px; height: 28px; }
+.tb-icon-state small { font-size: 10px; color: var(--text-dim); }
+.tb-icon-active .icon-list-preview { box-shadow: inset 0 0 0 1px var(--accent); border-radius: 5px; }
+.tb-name { min-width: 3em; overflow-wrap: anywhere; }
+.tb-id { font-size: 11px; color: var(--text-dim); overflow-wrap: anywhere; }
+.tb-icons { font-size: 11px; color: var(--text-dim); }
+.tb-ops { display: inline-flex; gap: 4px; margin-left: auto; }
+.tb-preview-states { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 10px 0; font-size: 12px; }
+.tb-preview-states .check { margin: 0; }
+.kbt-chip.is-active { outline: 1px solid currentColor; outline-offset: -1px; }
+@media (max-width: 640px) {
+  .tb-ops .mini-button { min-height: 36px; padding: 7px 10px; }
+  .tb-row { gap: 6px; }
+}

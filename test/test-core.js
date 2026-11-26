@@ -1210,7 +1210,8 @@ eq(tbModel.config.main, ['schema', '编辑', 'custom_13'], '工具栏按钮表�
 eq(Object.keys(tbModel.icons).length, 2, '有图标的按钮进 icons');
 eq(tbModel.labels['custom_13'], '右', 'label 表包含非内置按钮');
 eq(tbModel.unknownIds, ['编辑', 'custom_13'], '非内置按钮 id 单独列出');
-eq(FE.toolbarModelFromFile({ type: 'foxy.toolbar', toolbars: { main: [], expanded: [] } }), null, '没有按钮表时返回 null');
+eq(FE.toolbarModelFromFile({ type: 'foxy.toolbar', toolbars: { main: [], expanded: [] } }).config, { main: [], expanded: [] }, '显式空按钮表保留为空，不回落内置按钮');
+eq(FE.toolbarModelFromFile({ type: 'foxy.toolbar' }), null, '缺少按钮表时返回 null');
 /* 裸 <svg> 载荷：App 端容错（f52.java 先找前缀、没有就原样返回），编辑器只警告不报错 */
 const bareV = FE.validateProfile({
   icons: { 'my.分词': '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h4v4H0z"/></svg>' },
@@ -1310,12 +1311,39 @@ const msBad = vNew({
   layouts: { default: { sections: [{ type: 'rows', rows: [[{ ref: 'k.shift' }]] }] } }
 });
 ok(msBad.errors.some(function (m) { return String(m).indexOf('不是有效的状态槽') >= 0; }), '未知状态槽报错');
-ok(msBad.errors.some(function (m) { return String(m).indexOf('引用了未定义的图标') >= 0; }), '状态图标引用未定义图标报错');
+/* 未定义图标只提示不报错：SKILL.md 规定未知名字「不渲染图标」，App 照常加载；
+ * 主题包的布局常把图标放在同级 definitions/default.json 里（蓝狐狸），单开布局时本就缺映射。 */
+ok(msBad.warnings.some(function (m) { return String(m).indexOf('引用了未定义的图标') >= 0; }), '状态图标引用未定义图标只给警告');
+ok(!msBad.errors.some(function (m) { return String(m).indexOf('引用了未定义的图标') >= 0; }), '未定义图标不再算错误（不影响保存/导出）');
 const msWarnP = vNew({
   keys: { 'k.plain': { tap: { type: 'text', text: 'a' }, modifierStates: { off: { label: 'x' } } } },
   layouts: { default: { sections: [{ type: 'rows', rows: [[{ ref: 'k.plain' }]] }] } }
 });
 ok(msWarnP.warnings.some(function (m) { return String(m).indexOf('只对带 modifier 的键生效') >= 0; }), '没有 modifier 的键写 modifierStates 只给警告');
+/* 键定义上的 icon 与布局按键上的 icon 走同一条解析链：未定义只是警告，
+ * 因为主题包的布局常把 my.* 图标放在同级 definitions/default.json 里（蓝狐狸）。 */
+const kdIcon = vNew({
+  keys: { 'k.a': { tap: { type: 'text', text: 'a' }, icon: 'my.转换' } },
+  layouts: { default: { sections: [{ type: 'rows', rows: [[{ ref: 'k.a' }]] }] } }
+});
+ok(kdIcon.warnings.some(function (m) { return String(m).indexOf('按键定义 “k.a”.icon 引用了未定义的图标') >= 0; }), '键定义里的未定义图标给警告');
+ok(!kdIcon.errors.some(function (m) { return String(m).indexOf('未定义的图标') >= 0; }), '键定义里的未定义图标不算错误');
+const kdIconOk = vNew({
+  icons: { 'my.转换': 'svg:<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h8v8H0z"/></svg>' },
+  keys: { 'k.a': { tap: { type: 'text', text: 'a' }, icon: 'my.转换' } },
+  layouts: { default: { sections: [{ type: 'rows', rows: [[{ ref: 'k.a' }]] }] } }
+});
+ok(!kdIconOk.warnings.some(function (m) { return String(m).indexOf('未定义的图标') >= 0; }), '图标在 profile.icons 里定义后不再警告');
+const placeIcon = vNew({
+  keys: { 'k.a': { tap: { type: 'text', text: 'a' } } },
+  layouts: { default: { sections: [{ type: 'rows', rows: [[{ ref: 'k.a', icon: 'my.分词' }]] }] } }
+});
+ok(placeIcon.warnings.some(function (m) { return String(m).indexOf("icon 引用了未定义的图标") >= 0; }), '布局按键上的未定义图标给警告');
+const kdIconBad = vNew({
+  keys: { 'k.a': { tap: { type: 'text', text: 'a' }, icon: '' } },
+  layouts: { default: { sections: [{ type: 'rows', rows: [[{ ref: 'k.a' }]] }] } }
+});
+ok(kdIconBad.warnings.some(function (m) { return String(m).indexOf('不能是空字符串') >= 0; }), '键定义 icon 为空串给警告');
 eq(vNew({
   keys: {
     'k.shift': {

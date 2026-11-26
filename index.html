@@ -152,6 +152,7 @@
       <button type="button" class="tab" data-tab="tab-keys" aria-controls="tab-keys" aria-selected="false">按键定义</button>
       <button type="button" class="tab" data-tab="tab-actions" aria-controls="tab-actions" aria-selected="false">动作与宏</button>
       <button type="button" class="tab tab-popup" data-tab="tab-popup" aria-controls="tab-popup" aria-selected="false">弹出菜单</button>
+      <button type="button" class="tab tab-toolbar" data-tab="tab-toolbar" aria-controls="tab-toolbar" aria-selected="false">工具栏</button>
       <button type="button" class="tab tab-theme" data-tab="tab-theme" aria-controls="tab-theme" aria-selected="false">主题</button>
       <button type="button" class="tab tab-symbols" data-tab="tab-symbols" aria-controls="tab-symbols" aria-selected="false">符号面板</button>
     </div>
@@ -164,6 +165,7 @@
             <summary>布局与文件操作</summary>
             <div class="toolbar">
               <button id="op-import" class="mini-button">导入 JSON</button>
+              <button id="op-import-folder" class="mini-button">导入主题文件夹</button>
               <input id="op-import-file" type="file" accept="application/json,.json" hidden>
               <button id="op-export" class="mini-button">导出 JSON</button>
               <button id="op-export-defs" class="mini-button" hidden title="把共享定义还原为 definitions.json">导出 definitions</button>
@@ -439,8 +441,8 @@
         <div id="th-json-status" class="status"></div>
       </details>
       <details class="card" open>
-        <summary>工具栏图标与符号字体（仅影响预览，不写入任何 Foxy 文件）</summary>
-        <div class="status dim">图标和字体只用于本页预览，不会随主题导出。工具栏可横向滑动查看。</div>
+        <summary>工具栏图标与符号字体</summary>
+        <div class="status dim">工具栏可横向滑动查看。图标可在「工具栏」页单独导出 JSON；字体仅用于预览，两者均不随配色文件导出。</div>
         <div class="status dim">可一次导入多个 SVG，按文件名匹配按钮；名称以“激活”结尾的图标用于选中状态。</div>
         <div class="toolbar">
           <button id="pt-toolbar-icons-pick" class="mini-button">导入工具栏图标（多个 SVG）</button>
@@ -459,6 +461,41 @@
         <div id="pt-font-status" class="status"></div>
         <div class="status dim">导入字体后会提示缺失的字符。字体文件不缓存，刷新后需重新选择。</div>
       </details>
+    </section>
+
+    <!-- ===================== 工具栏（foxy.toolbar） ===================== -->
+    <section class="tabpanel" id="tab-toolbar" role="tabpanel">
+      <details class="card" open>
+        <summary>工具栏文件</summary>
+        <div class="toolbar">
+          <button id="tb-import" class="mini-button">导入 JSON</button>
+          <input id="tb-import-file" type="file" accept="application/json,.json" hidden>
+          <button id="tb-export" class="mini-button">导出 JSON</button>
+          <button id="tb-reset" class="mini-button">回到内置顺序</button>
+        </div>
+        <div id="tb-source" class="status dim">当前用的是内置默认顺序；导入主题包里的工具栏 JSON 后会换成它的按钮与顺序。</div>
+        <label class="check"><input type="checkbox" id="tb-preview" checked> 在预览里显示工具栏</label>
+        <div class="status dim">按钮图标仍由「主题 → 工具栏图标」或主题包里的 SVG 决定；本页只调整出现哪些按钮、顺序与显示名。</div>
+      </details>
+      <details class="card" open>
+        <summary>出现哪些按钮</summary>
+        <div class="toolbar">
+          <select id="tb-add-select" class="mini-select wide"></select>
+          <button id="tb-add" class="mini-button">加入工具栏</button>
+        </div>
+        <div id="tb-main" class="tb-list"></div>
+        <div class="status dim">顺序即实机从左到右的顺序；图标从主题包里按文件名匹配，找不到时显示按钮名文字。</div>
+      </details>
+      <details class="card" open>
+        <summary>展开组（预览里同一行显示，仅在导出时区分）</summary>
+        <div id="tb-expanded" class="tb-list"></div>
+      </details>
+      <details class="card" open>
+        <summary>按钮名称</summary>
+        <div id="tb-labels"></div>
+      </details>
+      <div id="toolbar-file-status" class="file-save-status" role="status"></div>
+      <div id="tb-status" class="status"></div>
     </section>
 
     <!-- ===================== 符号面板（symbols / emoji / kaomoji） ===================== -->
@@ -561,6 +598,7 @@
   <script src="./js/symbol-preview.js"></script>
   <script src="./js/font-preview.js"></script>
   <script src="./js/toolbar-preview.js"></script>
+  <script src="./js/toolbar-editor.js"></script>
   <script src="./js/batch-editor.js"></script>
   <script src="./js/workspace.js"></script>
   <script src="./js/workspace-reset.js"></script>

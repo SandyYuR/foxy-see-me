@@ -37,7 +37,7 @@ node test/test-core.js
 node test/test-ui.js
 ```
 
-当前基线是 core 957、UI 1709，两个套件都必须 0 失败。工作区重构将旧弹窗展示断言改为面板断言，移除了候选嵌入立即提交的旧断言；`node test/test-workspace.js` 共 40 项事务回归。Foxy 数据契约门禁：
+当前基线是 core 964、UI 1709，两个套件都必须 0 失败。工作区重构将旧弹窗展示断言改为面板断言，移除了候选嵌入立即提交的旧断言；`node test/test-workspace.js` 共 40 项事务回归。Foxy 数据契约门禁：
 
 ```bash
 node test/conformance-adapter.js   # conformance v1 共 46 项检查，必须全过
@@ -51,11 +51,12 @@ node test/conformance-adapter.js   # conformance v1 共 46 项检查，必须全
 node tools/macro-ref-smoke.js   # 宏调用 / 动作名「显示即已选」两条入口路径都写对 {macro: 名称}；动作编辑器写 switch_layout_once 不被降级成 switch_layout；导出的 JSON 能原样载回（once 保留、校验零错误）
 node tools/workspace-smoke.js   # 属性面板、刷新缓存、无效草稿、手机视口与真实触摸事件
 node tools/inspector-feedback-smoke.js # 45 项：常驻面板、等高、滚动、模式切换、大弹窗、还原和分栏缓存迁移
-node tools/interface-copy-smoke.js # 17 项：用户文案、主题说明与六个标签页默认展开
+node tools/interface-copy-smoke.js # 19 项：用户文案、主题说明与七个标签页默认展开
 node tools/editor-consistency-smoke.js # 53 项：统一提交校验、草稿移动、六类 JSON 导出、列表返回与手机当前键预览
 node tools/batch-editor-smoke.js # 33 项：多选、部分粘贴预览/取消/应用、整行复制、手机触摸与短视口
 node tools/app-alignment-smoke.js # 新版符号类型、单行缩字与响应式尺寸、背景参数、原生命令、导出和刷新恢复
 node tools/editor-review-smoke.js # 54 项：符号撤销、分类型 JSON 草稿和旧缓存、异步导入、文字空白、连续参数编辑及手机文字草稿
+node tools/theme-package-smoke.js # 77 项：水彩/蓝狐狸实包配对切换、工具栏保真/下载/撤销/刷新、功能键 SVG 完整入 icons 与布局下载重载、真正缺图时文本回落；可传包目录路径
 ```
 
 按改动范围追加：
@@ -70,6 +71,8 @@ node tools/build-examples.js     # 改过 examples/ 或示例打包映射
 
 批量操作逻辑回归：`node test/test-batch.js` 共 49 项，覆盖继承字段替换、引用保留、行/网格/分体、整批撤销、过期计划与整行复制约束。
 
+主题套件回归：`node test/test-package-import.js` 419 项（资源隔离、共享定义、功能键 SVG 绑定与往返、缺图警告）、`node test/test-toolbar.js` 15 项（工具栏保真与编辑事务）、`node test/test-font-import.js` 8 项（字体异步覆盖与失败恢复）。
+
 ## 4. 数据与架构不变量
 
 - 唯一状态源是 `FE.state`；新增状态字段要放在统一 state 定义中并说明用途。
@@ -81,17 +84,17 @@ node tools/build-examples.js     # 改过 examples/ 或示例打包映射
 - DOM 使用项目已有的 `h`、`clearEl` 和模块模式；新增节点同时更新 `test/dom-stub.js` 的 `buildSkeleton()`。
 - 新增脚本模块时同步 `index.html` 的 `<script>` 顺序、`test/test-core.js` 和 `test/test-ui.js` 的 `load()` 列表。
 - 按键表单位于 `key-editor.js`，手势表单位于 `gesture-editor.js`，编辑会话位于 `edit-session.js`，面板与缓存位于 `workspace.js`。`key-dialog.js` 保留通用窗口、动作编辑器、选择器与状态变体。`workspace.js` 必须在各可选编辑模块之后加载。
-- 顶栏的绿色草稿提示与副标题同一行右侧；布局、popup、主题、符号的导入/导出保留各自模块入口，不提升布局文件为全局入口。
+- 顶栏的绿色草稿提示与副标题同一行右侧；布局、popup、主题、工具栏、符号的导入/导出保留各自模块入口，不提升布局文件为全局入口。
 - 未应用会话不进入正式文档；取消不能遗留子控件的立即提交。候选在独立 popup 页编辑。自动保存同时保留未应用文本，恢复期间禁止初始化写入覆盖旧缓存；缓存恢复不等于应用。
 - 属性窗默认显示，桌面未选键时内部各分栏收起且禁用；关闭状态与选择状态独立。预览键打开右侧面板，下方行区段/网格键打开大对话框。手机空面板随页面排列且隐藏禁用分栏，功能页导航在预览上方；选键才用底部浮层，并在滚动表单之外保留当前键草稿预览。
 - 属性面板与大对话框都通过 `FE.createKeySession` 校验和提交。大对话框的移动先暂存，保存时与字段修改一起写入一次撤销记录，取消不得改变文档。定义列表打开属性窗时确保编辑标题可见，关闭后恢复列表位置与对应定义焦点。
-- 六类文件导出都经过 `FE.guardFileExport` 检查未应用 JSON；只能在明确选择已应用内容或 JSON 应用成功后下载。文件状态必须区分未应用草稿与已应用内容的下载状态。
+- 七类文件导出都经过 `FE.guardFileExport` 检查未应用 JSON；只能在明确选择已应用内容或 JSON 应用成功后下载。文件状态必须区分未应用草稿与已应用内容的下载状态。
 - `batch-editor.js` 的多选仅面向放置位置；复制内容与选择属于页面临时状态，不导出、不缓存、不接管系统剪贴板。文档改变清空选择，切换布局/片段/功能页退出多选，导入新布局清空复制来源。手机显式多选与 Ctrl/Command 点击共用同一逻辑，多选时禁用排列拖动。
 - 部分粘贴先生成显式 profile 计划、校验并展示影响范围，确认后检查版本再通过一次 `FE.mutate` 提交；取消不修改文档。外观只含 `textSize`/`hintTextSize`/`colors`，附加手势只含 `swipe`/`doubleTap`/`longPress`/`hold`/`drag`，不能写入 `tap`/`modifier` 或几何字段。先在目标 override 中清空对应继承字段，再写直接值，保持 `drag.ref` 等引用语义；不改共享定义、目标变体或独立 popup。
 - 复制整行保留数组/对象形式与行元数据，使用统一事务和布局校验；禁止绕开 `text_editor` 单行约束。新增模块仍须同步 DOM 桩和测试加载列表。
 - 横屏/分体等预览模式切换不关闭面板；失效选择清空并暂存草稿，重新选择原键时恢复。普通控件焦点变化不能当作取消按键选择。
-- 属性面板的字段重建保留滚动和分栏开合状态；页面主分栏的开合缓存使用固定标识（workspace v2），不能按全页 details 顺序恢复，否则右侧动态分栏会污染六个功能页。
-- 六个功能页主分栏默认展开，保持用户手动开合。旧 workspace v1 的 openDetails 顺序数组只丢弃界面开合部分，不丢文档或草稿。
+- 属性面板的字段重建保留滚动和分栏开合状态；页面主分栏的开合缓存使用固定标识（workspace v2），不能按全页 details 顺序恢复，否则右侧动态分栏会污染七个功能页。
+- 七个功能页主分栏默认展开，保持用户手动开合。旧 workspace v1 的 openDetails 顺序数组只丢弃界面开合部分，不丢文档或草稿。
 - 还原默认由 `workspace-reset.js` 在备份成功后仅清理本编辑器的两个存储键，保留撤回入口。用户可见文案保留操作与作用范围，源码定位、渲染常量等放到文档或代码注释。
 
 ## 5. Foxy 语义与校验
@@ -145,7 +148,9 @@ node tools/build-examples.js     # 改过 examples/ 或示例打包映射
 
 - 布局、popup、definitions、theme、symbol 数据要区分文件类型；不要把 `symbols`、`emoji`、`kaomoji` 当布局名。
 - 多文件导入通过 `FE.planFolderImport(entries)` / `FE.buildProfileFromPlan(plan, layoutPath, defsPath)` 规划，definitions 合并不修改输入对象。plan 识别 `foxy.toolbar` / `foxy.keyboard-theme` / `foxy.symbols` / `foxy.emoji` / `foxy.kaomoji`（类型枚举与 App 的 `t90.java` 一致），非 JSON 文件进 `plan.assets`，多份共享定义进 `plan.definitionsList`（默认 `default.json`，`defsPath` 可切换）。
-- `foxy.toolbar` 只用于预览：`FE.toolbarModelFromFile` 解析出 `toolbars.main/expanded` 与 `buttons[id].icon/activeIcon`，由 `FE.applyToolbarFromPlan` 写进 `state.toolbarConfig` / `state.toolbarIcons` / `state.toolbarLabels`，不写进任何 Foxy 文件；非内置按钮 id 的显示名来自 `buttons[id].label`。
+- `foxy.toolbar` 是独立可编辑文件：`toolbar-editor.js` 调整 main / expanded 顺序与显示名，`FE.exportToolbarText()` 独立导出；原文与基线存在 `state.toolbarRaw`，`FE.toolbarDocFromStore` 只更新有变化的字段，保留字典/数组按钮表、原始 SVG、动作、containers、其他分组与未知字段。配置、名称、SVG 的变更走统一 mutate / snapshot / restore / autosave；激活态仅预览、不进入文档历史。
+- 常驻「导入主题文件夹」读取 JSON 与 SVG 文本、保留字体 File；布局切换通过 `FE.resourcesForLayout` 限定同包及祖先标准目录的共享 JSON，禁止借用兄弟包；definitions 下拉也仅列可用范围。切包清旧配色/工具栏/字体，再装配新资源；字体导入过期结果返回 stale，不允许旧异步读取覆盖新选择。
+- 工具栏 JSON 中的 icon / activeIcon 优先，散装 SVG 仅按 `FE.toolbarIconMatch` 精确映射补缺。功能键目录的 SVG 由 `FE.mergeFunctionKeyIcons` 合入 profile.icons：已有本地/共享定义或显式清空优先；命名绑定只接受确切文件名或同 ref 放置位置内联 SVG 的完整内容一致证据，不能按包目录名、用途或相似图形猜测。冲突不绑定，不改动作/变体/未声明状态；图标随布局导出和草稿保存。真正未知图标逐项警告并回落文字。资源范围、导出与恢复边界见 `docs/theme-package-import.md`。
 - 图标载荷的 `svg:` / `xml:` 前缀可有可无（App 端 `f52.java` 也是先找前缀、没有就原样用）。编辑器用 `FE.isBareIconMarkup` 认裸 `<svg …` / `<?xml …`，校验只 warn 不 err，图标对话框保存时自动补 `svg:` 前缀。
 - 单文件、示例或 JSON 导入后清空 `state.folderPlan`、`state.folderDefs`、`state.folderLayoutPath`、`state.folderHint`。
 - 导出分包使用 `FE.splitProfileForExport()`；未改共享项回到 definitions，改动项留在布局文件。
@@ -169,7 +174,7 @@ node tools/build-examples.js     # 改过 examples/ 或示例打包映射
 - 工具栏 chip 用不用激活图标只看 `FE.toolbarActiveSet()`（等价 `w20.java:279` 的 `os.k.contains(id)`）：全反编译里 `os.k` 只有 `size` / `one_hand` / `split_keyboard` 三处写入，其余按钮永不激活；**「显示出来」不等于「激活」**——把 `expanded` 组当 active 传下去会让主题的「*激活.svg」（水彩包画成「图标 + 一道粗斜杠」）全变成看似的禁用占位。
 - 图标要不要被主题色染色由 `FE.iconTintable` 判定（等价 `hk0.w`）：全 svg 的 `fill` / `stroke` 都是 `currentColor` / `none` 才染色，出现任何实色就原样渲染。
 - 符号字体预览由 `js/font-preview.js` 接管：`--kb-preview-font` 挂在 `.kb-label` / `.kb-hint` / `.kb-badge-lp` 上（App 端 KEY_MAIN 与 KEY_ALT 是两个槽，编辑器只有一个导入入口）。覆盖度按当前布局**实际用到的字符**比对并如实报告缺失（实机回退系统字体）；解析失败不能阻断渲染。
-- 工具栏图标、字体、工具栏显隐都只是预览状态（`state.previewToolbar` / `state.toolbarIcons` / `state.previewFont*`），**不写入任何 Foxy 文件**；autosave 只存图标文本与开关，不存字体二进制。
+- 工具栏 SVG 随独立工具栏 JSON 导出，不进入布局或配色文件；字体、工具栏显隐与激活态仅用于预览。autosave 保存工具栏原文、配置、图标文本与显隐开关，不存字体二进制或 File 句柄；刷新后字体需重新选择。
 - 符号事实来源是 `state.symbolProfiles[kind]`；snapshot、restore、autosave、boot 都处理复数槽位。
 - 新版符号 `type` 为 `foxy.symbols / foxy.emoji / foxy.kaomoji`。导入优先按显式类型分流；兼容无 type 对象和顶层数组，导出补正确类型。`serializeSymbolProfile(profile, kind)` 在处理无类型旧槽时必须传 kind，不能把颜文字误写为 symbols。
 - 符号导入、示例载入和 JSON 应用统一走 mutate，一次操作一条撤销记录，连同文件名与 legacy 标记一起恢复。异步读取无类型文件时使用选择文件当时的 kind；类型切换立即重画预览。

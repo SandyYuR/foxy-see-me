@@ -210,15 +210,18 @@
 
   /* 当前预览要用的图标定义：state.toolbarIcons[id] = { icon, activeIcon } */
   function iconOf(id, active) {
-    var bag = (st().toolbarIcons || {})[id];
-    var alias = FE.TOOLBAR_ICON_ALIAS[id];
-    if (!bag && alias) bag = (st().toolbarIcons || {})[alias];
+    var icons = st().toolbarIcons || {};
+    var bag = own(icons, id) ? icons[id] : null;
+    var alias = own(FE.TOOLBAR_ICON_ALIAS, id) ? FE.TOOLBAR_ICON_ALIAS[id] : null;
+    if (!bag && alias && own(icons, alias)) bag = icons[alias];
     if (bag) {
-      if (active && bag.activeIcon) return { markup: bag.activeIcon, from: 'theme' };
-      if (bag.icon) return { markup: bag.icon, from: 'theme' };
-      if (bag.activeIcon) return { markup: bag.activeIcon, from: 'theme' };
+      var fields = active ? ['activeIcon', 'icon'] : ['icon', 'activeIcon'];
+      for (var i = 0; i < fields.length; i++) {
+        var markup = renderedIcon(bag[fields[i]]);
+        if (markup) return { markup: markup, from: 'theme' };
+      }
     }
-    if (BUILTIN[id]) return { markup: BUILTIN[id], from: 'builtin' };
+    if (own(BUILTIN, id)) return { markup: BUILTIN[id], from: 'builtin' };
     return null;
   }
   FE.toolbarIconOf = iconOf;
@@ -270,20 +273,24 @@
   }
 
   function chip(id, active, unit) {
-    /* 显示名优先级：App 内置表 > 主题工具栏文件里的 label > id 原文。
-     * 主题包会带非内置按钮（蓝狐狸的「编辑」「左」「custom_13」），
-     * 它们的名字只存在于 foxy.toolbar 的 buttons[id].label 里。 */
-    var def = FE.TOOLBAR_BUTTONS[id] ||
-      { label: ((st().toolbarLabels || {})[id] || id) };
+    /* 用户编辑/导入的标签优先，空标签也保留；未定义时再取 App 内置名。 */
+    var labels = st().toolbarLabels || {};
+    var builtin = own(FE.TOOLBAR_BUTTONS, id) ? FE.TOOLBAR_BUTTONS[id] : null;
+    var def = { label: own(labels, id) && typeof labels[id] === 'string' ? labels[id]
+      : (id === 'keyboard_tools' ? '主题' : (builtin ? builtin.label : id)) };
     var isSwitch = (id === 'rime_switches');
     var pick = isSwitch ? null : iconOf(id, active);
     var fg = active ? css('accentColor') : css('toolTextColor');
     var el = chipShell(id, unit);
+    el.classList.toggle('is-active', !!active);
+    el.setAttribute('data-toolbar-active', active ? 'true' : 'false');
+    el.setAttribute('aria-label', def.label || id);
+    if (active && fg) el.style.boxShadow = 'inset 0 0 0 2px ' + fg;
     if (pick) {
       var tintable = FE.iconTintable(pick.markup);
       if (tintable && fg) el.style.color = fg;
       /* 实机显示名与编辑器标签不一致的按钮，title 里点明（作者看提示就知道对应关系）。 */
-      var realLabel = (id === 'keyboard_tools') ? '主题' : def.label;
+      var realLabel = def.label;
       el.title = realLabel + '（' +
         (pick.from === 'theme'
           ? (tintable ? '主题图标 · 单色，跟随主题文字色' : '主题图标 · 自带实色，原样渲染')
@@ -312,6 +319,7 @@
         el.appendChild(FE.h('span', { class: 'kbt-label' }, def.label));
       }
     }
+    if (active) el.title += ' · 已激活';
     return el;
   }
 
@@ -326,11 +334,14 @@
    * ⇒ 「展开态 ⇒ 所有按钮都用激活图标」是错的：主题作者把「*激活.svg」画成
    *   「图标 + 一道斜杠」（水彩包 尺寸激活/单手激活/分体激活 即如此），
    *   只有当对应模式真打开时才该出现那道斜杠；否则看起来就像「禁用占位」。
-   *   这里按预览真实状态给：预览只有「分体」有开关，尺寸菜单/单手没建模 → 恒 false。 */
+   *   分体读真实 splitMode；尺寸菜单/单手由工具栏页的显式预览开关模拟。 */
   function activeSet() {
     var s = st();
-    var set = {};
+    var set = Object.create(null);
+    var preview = s.toolbarPreviewActive || {};
     if (s.splitMode) set.split_keyboard = true;
+    if (preview.size === true) set.size = true;
+    if (preview.one_hand === true) set.one_hand = true;
     return set;
   }
   FE.toolbarActiveSet = activeSet;
@@ -344,7 +355,7 @@
    * 否则就是用户看到的「两个一模一样的主题按钮」。
    * 先出现者保留（默认配置主组在前 → 保留 keyboard_tools 那一枚，与实机主行第 5 格位置一致）。 */
   FE.TOOLBAR_SAME_BUTTON = { theme: 'keyboard_tools' };
-  function buttonKey(id) { return FE.TOOLBAR_SAME_BUTTON[id] || id; }
+  function buttonKey(id) { return own(FE.TOOLBAR_SAME_BUTTON, id) ? FE.TOOLBAR_SAME_BUTTON[id] : id; }
 
   /* 一条完整列表 = 配置里的 main 组 + expanded 组，**按按钮去重后照原顺序拼起来**。
    * 用户口径：预览不模拟「展开/收起」，一次把全部按钮画在同一行里；
@@ -373,6 +384,12 @@
   var scrollMemo = 0;
   var dragState = null;
   var suppressClick = false;
+  FE.resetToolbarPreviewState = function () {
+    scrollMemo = 0;
+    dragState = null;
+    suppressClick = false;
+    st().toolbarPreviewActive = {};
+  };
 
   function canScrollX(track) {
     var max = (track.scrollWidth || 0) - (track.clientWidth || 0);
@@ -538,8 +555,8 @@
    *   { ok: [id…], skipped: [{name, reason}], unmatched: [name…] } */
   FE.importToolbarIcons = function (entries) {
     var report = { ok: [], skipped: [], unmatched: [], unknown: [] };
-    var bag = FE.state.toolbarIcons && typeof FE.state.toolbarIcons === 'object'
-      ? FE.state.toolbarIcons : (FE.state.toolbarIcons = {});
+    var bag = Object.create(null);
+    Object.keys(FE.state.toolbarIcons || {}).forEach(function (id) { bag[id] = Object.assign({}, FE.state.toolbarIcons[id]); });
     (entries || []).forEach(function (en) {
       var name = String((en && en.name) || '');
       var base = name.replace(/^.*[\\/]/, '');
@@ -554,8 +571,145 @@
       else bag[match.id].icon = markup;
       if (report.ok.indexOf(match.id) < 0) report.ok.push(match.id);
     });
+    if (report.ok.length) {
+      var apply = function () { FE.state.toolbarIcons = bag; };
+      if (typeof FE.mutate === 'function') FE.mutate(apply);
+      else apply();
+    }
+    if (typeof FE.renderToolbarTab === 'function') FE.renderToolbarTab();
     if (typeof FE.renderPreviewOnly === 'function') FE.renderPreviewOnly();
+    if (typeof FE.autosaveDraft === 'function') FE.autosaveDraft();
     return report;
+  };
+
+  /* ---------------- foxy.toolbar 文档 ↔ 编辑模型 ----------------
+   * sourceDoc 保留完整原文；baseline 记录导入时可编辑字段。两者均可 JSON 序列化。
+   * 导出只应用差量，不重建 buttons / toolbars：动作、未显示按钮、containers、
+   * 其它分组及未知字段都留在源文档。预览净化过的 SVG 不算用户编辑。 */
+  function clonePlain(v) {
+    return v == null ? v : JSON.parse(JSON.stringify(v));
+  }
+  function own(obj, key) { return !!obj && Object.prototype.hasOwnProperty.call(obj, key); }
+  function plainObject(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
+  function setOwn(obj, key, value) {
+    Object.defineProperty(obj, key, { value: value, writable: true, enumerable: true, configurable: true });
+  }
+  function keepIds(ids) {
+    return (Array.isArray(ids) ? ids : []).filter(function (id) { return typeof id === 'string' && id; });
+  }
+  function sameValue(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  function renderedIcon(value) {
+    if (typeof value !== 'string' || !value.trim()) return null;
+    return typeof FE.iconMarkupFromPayload === 'function' ? FE.iconMarkupFromPayload(value) : value;
+  }
+  function sameIcon(a, b) { return a === b || renderedIcon(a) === renderedIcon(b); }
+  FE.emptyToolbarModel = function () {
+    return { main: [], expanded: [], labels: Object.create(null), icons: Object.create(null) };
+  };
+  FE.isIconPayload = function (v) {
+    var s = String(v == null ? '' : v).trim();
+    if (!s) return false;
+    if (typeof FE.isInlineIcon === 'function' && FE.isInlineIcon(s)) return true;
+    return typeof FE.isBareIconMarkup === 'function' && FE.isBareIconMarkup(s);
+  };
+  function eachButton(buttons, visit) {
+    if (!buttons || typeof buttons !== 'object') return;
+    Object.keys(buttons).forEach(function (key) {
+      var value = buttons[key];
+      var id = value && typeof value.id === 'string' && value.id ? value.id : (!Array.isArray(buttons) ? key : null);
+      if (id) visit(id, value, key);
+    });
+  }
+  function modelFromDoc(doc) {
+    var m = FE.emptyToolbarModel();
+    var tbs = (doc && doc.toolbars) || {};
+    m.main = keepIds(tbs.main);
+    m.expanded = keepIds(tbs.expanded);
+    eachButton(doc && doc.buttons, function (id, value) {
+      var b = typeof value === 'string' ? { icon: value } : value;
+      if (!plainObject(b)) return;
+      if (typeof b.label === 'string') m.labels[id] = b.label;
+      var bag = {};
+      ['icon', 'activeIcon'].forEach(function (field) {
+        if (typeof b[field] === 'string' && b[field].trim()) bag[field] = b[field];
+      });
+      if (Object.keys(bag).length) m.icons[id] = bag;
+    });
+    return m;
+  }
+  FE.toolbarStoreFromDoc = function (doc, fileName) {
+    if (!plainObject(doc) || (doc.type != null && doc.type !== 'foxy.toolbar')) return null;
+    if (!plainObject(doc.toolbars)) return null;
+    var m = modelFromDoc(doc);
+    var extra = {};
+    Object.keys(doc).forEach(function (key) {
+      if (['type', 'toolbars', 'buttons', 'version'].indexOf(key) < 0) setOwn(extra, key, clonePlain(doc[key]));
+    });
+    return {
+      version: own(doc, 'version') ? clonePlain(doc.version) : 1,
+      fileName: fileName || null,
+      main: m.main.slice(), expanded: m.expanded.slice(),
+      labels: clonePlain(m.labels), icons: clonePlain(m.icons), extra: extra,
+      sourceDoc: clonePlain(doc), baseline: clonePlain(m)
+    };
+  };
+  FE.toolbarDocFromStore = function (store) {
+    var s = store || {};
+    var hasSource = plainObject(s.sourceDoc);
+    var doc = hasSource ? clonePlain(s.sourceDoc) : clonePlain(s.extra || {});
+    if (!hasSource) {
+      doc.type = 'foxy.toolbar';
+      doc.version = own(s, 'version') ? clonePlain(s.version) : 1;
+      doc.toolbars = {};
+      doc.buttons = {};
+    }
+    var baseline = hasSource ? (s.baseline || modelFromDoc(s.sourceDoc)) : FE.emptyToolbarModel();
+    ['main', 'expanded'].forEach(function (key) {
+      var ids = keepIds(s[key]);
+      if (!hasSource || !sameValue(ids, baseline[key])) {
+        if (!plainObject(doc.toolbars)) doc.toolbars = {};
+        doc.toolbars[key] = ids;
+      }
+    });
+    var labels = s.labels || {}, icons = s.icons || {};
+    var oldLabels = baseline.labels || {}, oldIcons = baseline.icons || {};
+    var ids = Object.create(null), locations = Object.create(null);
+    [labels, icons, oldLabels, oldIcons].forEach(function (bag) {
+      Object.keys(bag).forEach(function (id) { ids[id] = true; });
+    });
+    eachButton(doc.buttons, function (id, value, key) { locations[id] = key; });
+    function buttonFor(id) {
+      if (!plainObject(doc.buttons) && !Array.isArray(doc.buttons)) doc.buttons = {};
+      var key = own(locations, id) ? locations[id] : null;
+      if (key == null) {
+        key = Array.isArray(doc.buttons) ? String(doc.buttons.length) : id;
+        locations[id] = key;
+      }
+      var previous = own(doc.buttons, key) ? doc.buttons[key] : null;
+      if (plainObject(previous)) return previous;
+      var button = { id: id };
+      if (typeof previous === 'string') button.icon = previous;
+      setOwn(doc.buttons, key, button);
+      return button;
+    }
+    Object.keys(ids).forEach(function (id) {
+      var labelChanged = own(labels, id) !== own(oldLabels, id) || labels[id] !== oldLabels[id];
+      if (labelChanged) {
+        var button = buttonFor(id);
+        if (own(labels, id) && typeof labels[id] === 'string') button.label = labels[id];
+        else delete button.label;
+      }
+      var before = own(oldIcons, id) ? oldIcons[id] : {};
+      var after = own(icons, id) ? icons[id] : {};
+      ['icon', 'activeIcon'].forEach(function (field) {
+        var oldValue = before && before[field], value = after && after[field];
+        if (sameIcon(oldValue, value)) return;
+        var button = buttonFor(id);
+        if (typeof value === 'string' && value.trim()) button[field] = value;
+        else delete button[field];
+      });
+    });
+    return doc;
   };
 
   /* 已导入张数（状态行用） */
@@ -568,8 +722,12 @@
     return n;
   };
   FE.clearToolbarIcons = function () {
-    FE.state.toolbarIcons = {};
+    var apply = function () { FE.state.toolbarIcons = {}; };
+    if (typeof FE.mutate === 'function') FE.mutate(apply);
+    else apply();
+    if (typeof FE.renderToolbarTab === 'function') FE.renderToolbarTab();
     if (typeof FE.renderPreviewOnly === 'function') FE.renderPreviewOnly();
+    if (typeof FE.autosaveDraft === 'function') FE.autosaveDraft();
   };
 
   /* ================================================================
@@ -645,6 +803,7 @@
           return;
         }
         FE.importSymbolFontFile(file).then(function (res) {
+          if (!res || res.stale) return;
           var el = document.getElementById('pt-font-status');
           if (!el) return;
           el.textContent = res.message || '';

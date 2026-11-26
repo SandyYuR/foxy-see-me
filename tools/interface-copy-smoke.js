@@ -5,7 +5,7 @@ require('./browser-harness').run(async({ev,send,sleep,root,errors})=>{
   const out=path.join(root,'..','audit','interface-copy');fs.mkdirSync(out,{recursive:true});
   const implementationTerms=/SharedPreferences|TextView|WRAP_CONTENT|includeBuiltin|\.java\b|基线 §|建模边界|未找到消费点/;
   await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
-  for(const tab of ['tab-layout','tab-keys','tab-actions','tab-popup','tab-theme','tab-symbols']){
+  for(const tab of ['tab-layout','tab-keys','tab-actions','tab-popup','tab-toolbar','tab-theme','tab-symbols']){
     await ev(`FE.activateTab('${tab}')`);
     const text=await ev(`document.getElementById('${tab}').innerText`);
     ok(!implementationTerms.test(text),tab+' 可见文案不含源码实现说明');

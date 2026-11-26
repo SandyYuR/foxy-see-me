@@ -338,6 +338,15 @@ FE.MODIFIER_STATES = ['OFF', 'ONESHOT', 'LOCKED', 'TOGGLE_LOCKED'];
  * 槽里只能写 icon / label，不能改修饰键行为或手势动作。 */
 FE.MODIFIER_STATE_SLOTS = ['off', 'oneshot', 'locked'];
 FE.MODIFIER_STATE_FIELDS = ['icon', 'label'];
+/* 工具栏按钮的中文默认标签（工具栏页签里新增自定义按钮时的初值）。
+ * 与 toolbar-preview.js 的 FE.TOOLBAR_BUTTONS 是两套东西：那张表只决定预览尺寸与
+ * 「是不是内置按钮」，这张表是写进 foxy.toolbar 的 buttons[id].label。 */
+FE.TOOLBAR_LABELS = {
+  schema: '方案', deploy: '部署', settings: '设置', clipboard: '剪贴板', voice: '语音',
+  hide_keyboard: '收起键盘', keyboard_tools: '键盘工具', rime_switches: '输入法开关',
+  theme: '主题', size: '尺寸', one_hand: '单手', split_keyboard: '分体键盘',
+  layout_picker: '布局预览'
+};
 /* 命名布局 override 的内边距字段（SKILL.md）：整数 dp，0–150，省略走常规设置回落。 */
 FE.LAYOUT_PADDING_FIELDS = ['sidePaddingDp', 'sidePaddingLandscapeDp', 'bottomPaddingDp', 'bottomPaddingLandscapeDp'];
 FE.LAYOUT_PADDING_MAX = 150;

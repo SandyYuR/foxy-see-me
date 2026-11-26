@@ -7,7 +7,7 @@ function $(id) { return document.getElementById(id); }
 function refreshPreview() { if(FE.renderPreviewOnly) FE.renderPreviewOnly(); }
 // Persist each static page section by its stable content anchor. Inspector,
 // recovery-record and per-definition details have their own state and must not
-// shift the positions of sections belonging to the six document tabs.
+// shift the positions of sections belonging to the document tabs.
 var pageSections={};
 function registerPageSection(key,anchor){
   var node=anchor;
@@ -16,7 +16,7 @@ function registerPageSection(key,anchor){
 }
 ['preview-panel-title','pt-state-group','pt-theme','op-import','layout-select','json-editor',
  'keys-list','icons-list','actions-list','macros-list','popup-import','popup-preview','popup-keys','popup-json',
- 'th-import','th-validation','th-colors','th-backgrounds','th-keytypes','th-json','sym-import','sym-validation','sym-list','sym-json'
+ 'tb-import','tb-main','tb-expanded','tb-labels','th-import','th-validation','th-colors','th-backgrounds','th-keytypes','th-json','sym-import','sym-validation','sym-list','sym-json'
 ].forEach(function(id){registerPageSection(id,$(id));});
 registerPageSection('preview-legend',document.querySelector('.preview-legend'));
 // A few sections contain only static text or a collection of import controls.
@@ -278,6 +278,7 @@ function fileEditor(kind) {
   if (kind === 'layout') return {id: 'json-editor', read: function() {return state.jsonDirty ? $('json-editor').value : null;}, apply: FE.applyProfileText};
   if (kind === 'popup') return {id: 'popup-json', read: FE.readPopupJsonDraft, apply: FE.loadPopupProfileText};
   if (kind === 'theme') return {id: 'th-json', read: FE.readThemeJsonDraft, apply: FE.loadThemeProfileText};
+  if (kind === 'toolbar') return {id: 'tb-main', read: function() {return null;}};
   return {id: 'sym-json', read: function() {return kind === state.symbolKind && FE.readSymbolJsonDraft ? FE.readSymbolJsonDraft() : null;},
     apply: function(text) {return FE.loadSymbolProfileText(text, kind);}};
 }
@@ -285,6 +286,7 @@ function fileData() {
   var data=[['layout',state.fileName,FE.serializeProfile(state.profile,state.includeType),'layout-file-status']];
   if(state.popupProfile)data.push(['popup',state.popupFileName,JSON.stringify(state.popupProfile),'popup-file-status']);
   if(state.themeProfile)data.push(['theme',state.themeFileName,JSON.stringify(state.themeProfile),'theme-file-status']);
+  if(FE.exportToolbarText)data.push(['toolbar',(state.folderToolbar||{}).name||'toolbar.json',FE.exportToolbarText(),'toolbar-file-status']);
   Object.keys(state.symbolProfiles||{}).forEach(function(kind){data.push([kind,(state.symbolFileNames||{})[kind]||kind+'.json',JSON.stringify(state.symbolProfiles[kind]),kind+'-file-status']);});
   return data;
 }
@@ -295,7 +297,7 @@ FE.renderSaveStatus=function(){
   fileData().forEach(function(item){
     var element=$(item[3]);
     if(!element){
-      var parent=$(item[0]==='popup'?'popup-status':item[0]==='theme'?'th-status':'sym-status');
+      var parent=$(item[0]==='popup'?'popup-status':item[0]==='theme'?'th-status':item[0]==='toolbar'?'tb-status':'sym-status');
       if(parent&&parent.parentNode){element=h('div',{id:item[3],class:'file-save-status'});parent.parentNode.insertBefore(element,parent);}
     }
     if (element) {

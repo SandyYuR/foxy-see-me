@@ -193,7 +193,7 @@ FE.matchPopupFile = function (layoutProfile, popupEntries, layoutName) {
 
 /* 把一批文件条目整理成导入计划。
  * entries: [{ name, path, text, file }]（来自 <input webkitdirectory> 的 File 列表；
- *          text 只有 JSON 才读，二进制资源留 file 引用给上层处理）
+ *          JSON / SVG 带 text，二进制资源留 file 引用给上层处理）
  * 返回 {
  *   definitions, definitionsList, layouts, popups, toolbars, themes, symbols,
  *   assets, unknown, errors, warnings, summary
@@ -216,7 +216,8 @@ FE.planFolderImport = function (entries) {
       plan.assets.push({
         path: normPath(path), name: bn,
         ext: (bn.match(/\.[^.]+$/) || [''])[0].toLowerCase(),
-        file: e.file || null
+        file: e.file || null,
+        text: typeof e.text === 'string' ? e.text : null
       });
       continue;
     }
@@ -275,6 +276,118 @@ FE.planFolderImport = function (entries) {
   return plan;
 };
 
+/* 按所选布局的包根目录配对资源。layouts/*.json 的包根是 layouts 上一级，
+ * 其它布局用所在目录；兄弟主题的文件绝不自动合并。标准目录下的祖先级共享
+ * definitions / themes / toolbars 仍可回落，默认项先选 default.json。 */
+FE.resourcesForLayout = function (plan, layoutPath) {
+  function parent(path) { var p = normPath(path); return p.slice(0, Math.max(0, p.lastIndexOf('/'))); }
+  var root = parent(layoutPath || '');
+  if (baseName(root).toLowerCase() === 'layouts') root = parent(root);
+  function inside(path, dir) { return !dir || normPath(path).indexOf(dir + '/') === 0; }
+  function sharedRoot(path) {
+    var parts = normPath(path).split('/'); parts.pop();
+    var i = parts.findIndex(function (p) { return /^(definitions|themes|toolbars|popups|symbols)$/i.test(p); });
+    return i < 0 ? null : parts.slice(0, i).join('/');
+  }
+  function eligible(entry, assets) {
+    if (inside(entry.path, root)) return true;
+    if (assets) return false;
+    var shared = sharedRoot(entry.path);
+    return shared !== null && (!shared || root === shared || inside(root, shared));
+  }
+  var out = { root: root, warnings: [] };
+  ['definitionsList', 'popups', 'toolbars', 'themes', 'symbols', 'assets'].forEach(function (kind) {
+    out[kind] = (plan[kind] || []).filter(function (entry) { return eligible(entry, kind === 'assets'); });
+    out[kind].sort(function (a, b) {
+      var local = Number(inside(b.path, root)) - Number(inside(a.path, root));
+      if (local) return local;
+      var sameName = baseName(layoutPath || '').toLowerCase();
+      function rank(e) { return e.name.toLowerCase() === sameName ? 0 : (/^default\.json$/i.test(e.name) ? 1 : 2); }
+      return rank(a) - rank(b) || a.path.split('/').length - b.path.split('/').length || a.path.localeCompare(b.path);
+    });
+  });
+  out.definitions = out.definitionsList[0] || null;
+  ['toolbars', 'themes'].forEach(function (kind) {
+    if (out[kind].length > 1) out.warnings.push('当前布局对应多份' + (kind === 'themes' ? '配色' : '工具栏') + '，使用 ' + out[kind][0].path);
+  });
+  return out;
+};
+
+/* 功能键素材与工具栏资源分开处理。文件名进入 my.<文件名> 供图标选择器使用；
+ * 同名引用优先；别名只由同一引用处的显式内联 SVG 与资源全文一致的证据补齐。
+ * 只补缺失定义，不为未声明的 Shift / 中英状态自动添加外观或修改动作。 */
+FE.mergeFunctionKeyIcons = function (profile, resources) {
+  var out = deepClone(profile || {}), icons = isPlainObject(out.icons) ? out.icons : {};
+  var report = { imported: [], bindings: [], warnings: [] }, files = Object.create(null);
+  var wanted = Object.create(null);
+  function refs(value) {
+    if (!value || typeof value !== 'object') return;
+    Object.keys(value).forEach(function (key) {
+      if (key === 'icon' && typeof value[key] === 'string') wanted[value[key]] = true;
+      else refs(value[key]);
+    });
+  }
+  refs(out);
+  ((resources && resources.assets) || []).forEach(function (asset) {
+    if (!/\.svg$/i.test(asset.path || '') || !inDir(asset.path, '功能键')) return;
+    var file = baseName(asset.path), key = file.toLowerCase();
+    if (!files[key]) files[key] = [];
+    files[key].push(asset);
+  });
+  var available = Object.create(null);
+  Object.keys(files).sort().forEach(function (key) {
+    var choices = files[key];
+    if (choices.length !== 1) {
+      report.warnings.push('功能键图标有同名文件，未自动配对：' + choices.map(function (a) { return a.path; }).join('、'));
+      return;
+    }
+    var asset = choices[0];
+    var markup = FE.iconMarkupFromPayload ? FE.iconMarkupFromPayload(asset.text || '') : null;
+    if (!markup) { report.warnings.push('功能键 SVG 无法读取：' + asset.path); return; }
+    available[key] = { path: asset.path, payload: 'svg:' + markup };
+    var id = 'my.' + baseName(asset.path).replace(/\.svg$/i, '');
+    if (!hasOwn(icons, id)) {
+      Object.defineProperty(icons, id, { value: available[key].payload, enumerable: true, configurable: true, writable: true });
+      report.imported.push({ name: id, path: asset.path });
+    }
+  });
+  /* 旧包同一引用常在放置位置重复内联 SVG。只用该显式图形与资源全文一致的
+   * 证据补名字，不根据目录名、键的用途或相似图形猜测别名。冲突则不补。 */
+  function signature(value) {
+    var raw = typeof value === 'string' ? value.replace(/<\?xml[\s\S]*?\?>/gi, '') : '';
+    var markup = FE.iconMarkupFromPayload && FE.iconMarkupFromPayload(raw);
+    return markup ? markup.replace(/<!--[\s\S]*?-->/g, '').replace(/>\s+</g, '><').trim() : null;
+  }
+  var witnesses = Object.create(null);
+  function witness(value) {
+    if (!value || typeof value !== 'object') return;
+    var definition = typeof value.ref === 'string' && out.keys && hasOwn(out.keys, value.ref) ? out.keys[value.ref] : null;
+    if (isPlainObject(definition) && typeof definition.icon === 'string' && !hasOwn(icons, definition.icon)) {
+      var inline = hasOwn(value, 'icon') ? value.icon : (isPlainObject(value.override) ? value.override.icon : null);
+      var sig = signature(inline);
+      if (sig) {
+        var prior = witnesses[definition.icon];
+        witnesses[definition.icon] = prior && prior !== sig ? false : (prior === false ? false : sig);
+      }
+    }
+    Object.keys(value).forEach(function (key) { witness(value[key]); });
+  }
+  witness(out.layouts);
+  var signatures = Object.create(null);
+  Object.keys(available).forEach(function (key) { signatures[key] = signature(available[key].payload); });
+  Object.keys(wanted).sort().forEach(function (name) {
+    if (hasOwn(icons, name)) return;
+    var exact = available[(name + '.svg').toLowerCase()] || available[(name.replace(/^my\./, '') + '.svg').toLowerCase()];
+    var match = Object.keys(available).filter(function (key) { return witnesses[name] && signatures[key] === witnesses[name]; })[0];
+    var asset = exact || (match ? available[match] : null);
+    if (!asset) return;
+    Object.defineProperty(icons, name, { value: asset.payload, enumerable: true, configurable: true, writable: true });
+    report.bindings.push({ name: name, path: asset.path, rule: exact ? 'filename' : 'inline-reference' });
+  });
+  if (Object.keys(icons).length) out.icons = icons;
+  return { profile: out, report: report };
+};
+
 /* 选中某个布局文件，合并共享定义，产出可直接装入编辑器的 profile。
  * defsPath 指定用哪一份共享定义（definitions/*.json 多 profile 时由 UI 选择），
  * 省略则用计划里的默认项。
@@ -286,21 +399,24 @@ FE.buildProfileFromPlan = function (plan, layoutPath, defsPath) {
   }
   if (!target) target = plan.layouts[0];
   if (!target) return null;
-  var defsEntry = plan.definitions || null;
+  var resources = FE.resourcesForLayout(plan, target.path);
+  var defsEntry = resources.definitions || null;
   if (defsPath) {
-    var dl = plan.definitionsList || [];
+    var dl = resources.definitionsList || [];
     for (var j = 0; j < dl.length; j++) {
       if (dl[j].path === defsPath) { defsEntry = dl[j]; break; }
     }
   }
   var merged = FE.mergeDefinitions(target.data, defsEntry ? defsEntry.data : null);
-  merged.profile = FE.normalizeProfile ? FE.normalizeProfile(merged.profile) : merged.profile;
+  var functions = FE.mergeFunctionKeyIcons(merged.profile, resources);
+  merged.profile = FE.normalizeProfile ? FE.normalizeProfile(functions.profile) : functions.profile;
   return {
     entry: target,
     profile: merged.profile,
     report: merged.report,
+    functionIcons: functions.report,
     definitions: defsEntry,
-    popupMatch: FE.matchPopupFile(target.data, plan.popups, target.name)
+    popupMatch: FE.matchPopupFile(target.data, resources.popups, target.name)
   };
 };
 
@@ -341,16 +457,16 @@ FE.toolbarModelFromFile = function (data) {
     return v.filter(function (x) { return typeof x === 'string' && x; });
   }
   var main = idList(bars.main), expanded = idList(bars.expanded);
-  if (!main.length && !expanded.length) return null;
+  if (!Array.isArray(bars.main) && !Array.isArray(bars.expanded)) return null;
   var icons = {}, labels = {}, unknownIds = [], warnings = [];
-  var raw = isPlainObject(data.buttons) ? data.buttons : {};
-  /* buttons 在真实文件里是**对象**（id → 定义）；数组写法也容忍 */
-  var list = Array.isArray(raw) ? raw : Object.keys(raw).map(function (k) { return raw[k]; });
-  list.forEach(function (b) {
+  var raw = isPlainObject(data.buttons) || Array.isArray(data.buttons) ? data.buttons : {};
+  /* 对象的键也是按钮 ID；兼容没有冗余 id 字段的按钮与数组形式。 */
+  Object.keys(raw).forEach(function (key) {
+    var b = raw[key];
     if (!isPlainObject(b)) return;
-    var id = typeof b.id === 'string' && b.id ? b.id : null;
+    var id = typeof b.id === 'string' && b.id ? b.id : (Array.isArray(raw) ? null : key);
     if (!id) return;
-    if (typeof b.label === 'string' && b.label) labels[id] = b.label;
+    if (typeof b.label === 'string') labels[id] = b.label;
     var icon = typeof b.icon === 'string' && b.icon.trim() ? b.icon.trim() : null;
     var activeIcon = typeof b.activeIcon === 'string' && b.activeIcon.trim() ? b.activeIcon.trim() : null;
     if (icon || activeIcon) icons[id] = { icon: icon, activeIcon: activeIcon };
@@ -426,4 +542,6 @@ FE.serializeDefinitions = function (definitions) {
   return JSON.stringify(ordered, null, 2);
 };
 
+/* app.js 首屏在本模块之前执行，恢复包草稿后在此补画识别面板。 */
+if (FE.renderFolderOps) FE.renderFolderOps();
 })();

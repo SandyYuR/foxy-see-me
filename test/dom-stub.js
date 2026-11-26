@@ -525,7 +525,8 @@ function buildSkeleton() {
    * 布局 JSON 卡片在「布局编辑」页内，不是独立标签页——见 AGENT.md §5.4。 */
   const tabs = el('div', { class: 'tabs' });
   [['tab-layout', true, ''], ['tab-keys', false, ''], ['tab-actions', false, ''],
-    ['tab-popup', false, 'tab-popup'], ['tab-theme', false, 'tab-theme'],
+    ['tab-popup', false, 'tab-popup'], ['tab-toolbar', false, ''],
+    ['tab-theme', false, 'tab-theme'],
     ['tab-symbols', false, 'tab-symbols']].forEach(([t, active, extra]) => {
     tabs.appendChild(el('button', { class: 'tab' + (extra ? ' ' + extra : ''), 'data-tab': t }));
   });
@@ -566,6 +567,7 @@ function buildSkeleton() {
   opCard.append(
     el('div', { class: 'toolbar' },
       el('button', { id: 'op-import' }),
+      el('button', { id: 'op-import-folder' }),
       el('input', { id: 'op-import-file', type: 'file' }),
       el('button', { id: 'op-export' }),
       el('button', { id: 'op-export-defs' }),
@@ -678,6 +680,33 @@ function buildSkeleton() {
       el('textarea', { id: 'popup-json', class: 'json-editor' }),
       el('div', { id: 'popup-json-status', class: 'status' })));
 
+  /* 工具栏页签（与 index.html 相同的结构）：出现哪些按钮 / 顺序 / 显示名 / 导入导出 */
+  const tabToolbar = el('section', { class: 'tabpanel', id: 'tab-toolbar' });
+  tabToolbar.append(
+    el('details', { class: 'card', open: 'open' },
+      el('summary', null, '工具栏文件'),
+      el('div', { class: 'toolbar' },
+        el('button', { id: 'tb-import' }),
+        el('input', { id: 'tb-import-file', type: 'file' }),
+        el('button', { id: 'tb-export' }),
+        el('button', { id: 'tb-reset' })),
+      el('div', { id: 'tb-source', class: 'status dim' }),
+      el('label', { class: 'check' }, el('input', { id: 'tb-preview', type: 'checkbox', checked: 'checked' }))),
+    el('details', { class: 'card', open: 'open' },
+      el('summary', null, '出现哪些按钮'),
+      el('div', { class: 'toolbar' },
+        el('select', { id: 'tb-add-select' }),
+        el('button', { id: 'tb-add' })),
+      el('div', { id: 'tb-main', class: 'tb-list' })),
+    el('details', { class: 'card', open: 'open' },
+      el('summary', null, '展开组'),
+      el('div', { id: 'tb-expanded', class: 'tb-list' })),
+    el('details', { class: 'card', open: 'open' },
+      el('summary', null, '按钮名称'),
+      el('div', { id: 'tb-labels' })),
+      el('div', { id: 'toolbar-file-status', class: 'file-save-status', role: 'status' }),
+      el('div', { id: 'tb-status', class: 'status' }));
+
   /* 主题面板（与 index.html 同样的卡片顺序与标题）：
    * 主题文件 → 主题校验 → 槽位全局配色 → 键类型配色 → 主题 JSON（最下） */
   const tabTheme = el('section', { class: 'tabpanel', id: 'tab-theme' });
@@ -719,7 +748,7 @@ function buildSkeleton() {
       el('div', { id: 'th-json-status', class: 'status' })),
     /* 工具栏图标与符号字体（仅预览，toolbar-preview.js / font-preview.js 接线） */
     el('details', { class: 'card', open: 'open' },
-      el('summary', null, '工具栏图标与符号字体（仅影响预览，不写入任何 Foxy 文件）'),
+      el('summary', null, '工具栏图标与符号字体'),
       el('div', { class: 'toolbar' },
         el('button', { id: 'pt-toolbar-icons-pick' }),
         el('input', { id: 'pt-toolbar-icons-file', type: 'file', multiple: 'multiple' }),
@@ -770,7 +799,7 @@ function buildSkeleton() {
       el('div', { id: 'sym-json-status', class: 'status' })));
 
   const workspace=el('div',{id:'editing-workspace',class:'editing-workspace'},previewPanel,el('aside',{id:'key-inspector',class:'key-inspector is-empty'}));
-  main.append(el('div',{id:'draft-recovery',hidden:'hidden'}),workspace,tabs,tabLayout,tabKeys,tabActions,tabPopup,tabTheme,tabSymbols);
+  main.append(el('div',{id:'draft-recovery',hidden:'hidden'}),workspace,tabs,tabLayout,tabKeys,tabActions,tabPopup,tabToolbar,tabTheme,tabSymbols);
   opCard.appendChild(el('div',{id:'layout-file-status'}));
   layoutJsonCard.open=true;layoutJsonCard.id='layout-json-card';
   const stateControls=el('details',{id:'preview-state-controls',class:'preview-control-group'},el('summary',null,'状态模拟'));

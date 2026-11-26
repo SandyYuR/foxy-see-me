@@ -72,6 +72,7 @@ load('symbol-editor.js');
 load('symbol-preview.js');
 load('font-preview.js');
 load('toolbar-preview.js');
+load('toolbar-editor.js');
 load('batch-editor.js');
 load('workspace.js');
 load('workspace-reset.js');
@@ -228,7 +229,7 @@ $('keys-filter')._fire('input');
  * ⚠️ 新增的 tab 一律排在 tab-popup **之后**，这样下面按索引取 tabs[0]/tabs[3] 的
  * 断言（弹出菜单、布局页）不受影响。 */
 const tabs = q('.tab');
-eq(tabs.length, 6, '6 个标签按钮');
+eq(tabs.length, 7, '7 个标签按钮（新增「工具栏」）');
 ok(tabs[3].classList.contains('tab-popup'), '弹出菜单按钮有分隔样式类');
 tabs[3]._fire('click');
 ok($('tab-popup').classList.contains('active'), '弹出菜单标签激活');
@@ -2903,7 +2904,10 @@ await sleep(350);
   $('op-import-file')._fire('change');
   await sleep(30);
   eq(JSON.stringify(FE.state.profile), p0Before, '导入主题 JSON 后布局与工作区保持不变');
-  ok($('op-status').textContent.indexOf('当前布局保持不变') >= 0, '导入主题 JSON 明确拒绝为布局');
+  /* 主题 JSON 已经不往布局页报错了：单文件入口把它转交给主题页（见 app.js 单文件导入分支），
+   * 布局保持不变这一点仍然成立，只是状态行改成「已导入主题配色」。 */
+  ok($('op-status').textContent.indexOf('主题') >= 0 && $('json-editor').value !== JSON.stringify({ type: 'foxy.keyboard-theme', colors: { keyboardColor: '#123456' } }),
+    '导入主题 JSON 不写布局（转交主题页，不塞 JSON 卡片）');
 
   /* P1-override：方向字段做 mergePatch，override 变体仍低于直接字段。 */
   const p1Placement = {
@@ -4072,8 +4076,8 @@ await sleep(350);
     /* 新 tab 排在 tab-popup 之后 → 前面按索引取的 tabs[0]/tabs[3] 不受影响。
      * ⚠️ 这里用 ok(... === ...) 而不是 eq：DOM 桩节点带 parentNode 循环引用，
      * eq 内部要 JSON.stringify，会抛「Converting circular structure to JSON」。 */
-    ok(tabs[4] === themeTab, '主题按钮排在第 5 位（弹出菜单之后）');
-    ok(tabs[5] === symTab, '符号面板按钮排在第 6 位');
+    ok(tabs[5] === themeTab, '主题按钮排在「工具栏」之后（第 6 位）');
+    ok(tabs[6] === symTab, '符号面板按钮排在第 7 位');
     ok($('tab-theme') != null, '主题面板存在');
     ok($('tab-symbols') != null, '符号面板存在');
     /* 主题页容器 id 齐备（app.js/theme-editor.js 都按 id 取）。
