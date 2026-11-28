@@ -56,6 +56,7 @@ function load(file) {
   return true;
 }
 load('data.js');
+load('android-vector.js');
 load('default-profile.js');
 load('examples-bundle.js');
 load('app.js');
@@ -67,12 +68,14 @@ load('key-editor.js');
 load('macro-editor.js');
 load('popup-editor.js');
 load('theme-editor.js');
+load('theme-images.js');
 load('color-source.js');
 load('symbol-editor.js');
 load('symbol-preview.js');
 load('font-preview.js');
 load('toolbar-preview.js');
 load('toolbar-editor.js');
+load('toolbar-button.js');
 load('batch-editor.js');
 load('workspace.js');
 load('workspace-reset.js');
@@ -140,7 +143,7 @@ console.log('== boot 与初始渲染 ==');
 ok($('preview-kb').children.length > 0, '预览已渲染');
 eq(q('.kb-section').length, 1, 'default 布局 1 个区段');
 eq(q('.kb-row').length, 4, '4 行');
-eq(q('.kb-key').length, 34, '34 个按键');
+eq(q('.kb-key').length, 33, 'App 默认布局 33 个按键');
 const firstKey = q('.kb-key')[0];
 ok(firstKey.textContent.indexOf('q') >= 0, '第一个键显示 q');
 ok(q('.kb-hint-up', firstKey).length === 1, 'q 有上滑提示');
@@ -168,8 +171,8 @@ ok($('preview-meta').textContent.indexOf('5 单位') >= 0, '高度单位显示')
 }
 
 console.log('== 布局切换 ==');
-eq(q('#layout-tabs .pill').length, 3, '3 个布局 pill');
-eq($('layout-select').children.length, 3, '3 个布局选项');
+eq(q('#layout-tabs .pill').length, 2, 'App 默认有 2 个布局 pill');
+eq($('layout-select').children.length, 2, 'App 默认有 2 个布局选项');
 $('layout-select').value = 'numpad';
 $('layout-select')._fire('change');
 eq(q('.kb-grid').length, 1, 'numpad 渲染为网格');
@@ -179,7 +182,7 @@ ok($('preview-kb').textContent.indexOf('+') < 0 || true, '渲染完成');
 console.log('== 状态切换（Shift / 组字 / ASCII）==');
 $('layout-select').value = 'default';
 $('layout-select')._fire('change');
-eq(q('.kb-key').length, 34, '切回 default');
+eq(q('.kb-key').length, 33, '切回 default');
 $('pt-shift').checked = true;
 $('pt-shift')._fire('change');
 ok(q('.kb-label', q('.kb-key')[0])[0].textContent === 'Q', 'Shift 后显示 Q');
@@ -195,6 +198,9 @@ $('pt-composing').checked = false;
 $('pt-composing')._fire('change');
 
 /* 仓颉布局 + ascii → 布局变体切换回 default */
+eq(Object.keys(FE.state.profile.layouts), ['default', 'numpad'], '首次打开使用 APK 内置布局而非演示布局');
+ok(FE.state.profile.layouts.default.split && FE.state.popupProfile.schemas.default.q, '首次打开包含同版分体布局和 q 的内置弹出候选');
+FE.applyProfileText(FE.EXAMPLE_FILES['layout-variant.json']);
 $('layout-select').value = 'cangjie5';
 $('layout-select')._fire('change');
 ok($('preview-kb').textContent.indexOf('手') >= 0, '仓颉显示部首 手');
@@ -230,7 +236,7 @@ $('keys-filter')._fire('input');
  * 断言（弹出菜单、布局页）不受影响。 */
 const tabs = q('.tab');
 eq(tabs.length, 7, '7 个标签按钮（新增「工具栏」）');
-ok(tabs[3].classList.contains('tab-popup'), '弹出菜单按钮有分隔样式类');
+eq(tabs[3].getAttribute('aria-controls'), 'tab-popup', '第四个标签关联弹出菜单面板');
 tabs[3]._fire('click');
 ok($('tab-popup').classList.contains('active'), '弹出菜单标签激活');
 ok($('popup-keys') != null, '弹出菜单面板存在');
@@ -841,11 +847,11 @@ const numGridEl = q('.kb-grid')[0];
 /* 小网格：间隙应为「按键外观」的配置值（App 口径：相邻可见间隙 = 2×gap），
  * 而**不是**旧的固定 5px —— 见 foxy-render-spec.md §2.7。
  * 旧断言 `gap === '5px 5px'` 钉的是"固定间隙"时代的行为，已随配置化一并更新。 */
-const numGapParts = String(numGridEl.style.gap).split(/\s+/);
-const numRenderedCol = parseFloat(numGapParts[0]);
+const numGapParts = String(numGridEl.querySelector('.kb-key').style.margin).split(/\s+/);
+const numRenderedCol = 2 * parseFloat(numGapParts[1]);
 const numWantCol = FE.kbDp(FE.keyAppearance().gapHDp, FE.state.portraitW / 10) * 2;
 ok(Math.abs(numRenderedCol - numWantCol) < 0.01,
-  'numpad 5×4 间距 = 2×配置间隙（实际 ' + numGridEl.style.gap +
+  'numpad 5×4 间距 = 2×配置间隙（实际 ' + numRenderedCol +
   '，期望列间隙 ' + numWantCol.toFixed(2) + 'px）');
 ok(numRenderedCol !== 5, '不再固定 5px（配置化后按 dp 换算）');
 eq(q('.kb-key').length, 19, 'numpad 仍渲染 19 键');
@@ -880,7 +886,7 @@ ok(!!badRhGridEl, '非法 rowHeights 的布局仍渲染出 .kb-grid（预览不�
 eq(badRhGridEl.style.gridTemplateRows, 'repeat(5, minmax(0, 1fr))',
   'rowHeights 长度 ≠ rows 时回落等分轨道，不产生隐式 auto 轨道');
 const badRhUnit = FE.state.portraitW / 10;
-eq(badRhGridEl.style.height, (5 * badRhUnit * (FE.PREVIEW_HEIGHT_K || 1)) + 'px',
+eq(badRhGridEl.style.height, (5 * Math.round(badRhUnit * FE.PREVIEW_HEIGHT_K)) + 'px',
   '高度按 App 默认口径 5 单位算（不误用用户写的 4.8）');
 /* 反向：合法的 5 项必须原样进入轨道，别把正确文件也一起改口径 */
 FE.applyProfileText(JSON.stringify({
@@ -1022,8 +1028,10 @@ console.log('== 按键外观：圆角 / 水平间隙 / 垂直间隙 ==');
     numC.value = '16';
     numC._fire('input');
     eq(FE.state.keyCornerRadiusDp, 16, '改圆角数字框写入 state');
-    ok(Math.abs(parseFloat(q('.kb-row')[0].querySelectorAll('.kb-key')[0].style.borderRadius) -
-      FE.kbDp(16, unitNow)) < 0.6, '改动后预览圆角立即跟随');
+    const firstRow = FE.state.compiled.sections[0].rows[0];
+    const firstSlotWidth = FE.kbDp(352, unitNow) * (firstRow.width || 1) * firstRow.keys[0].grow / firstRow.keys.reduce((sum,key) => sum + key.grow, 0);
+    const firstRadius = Math.min(FE.kbDp(16, unitNow), firstSlotWidth / 2 - FE.kbDp(4, unitNow));
+    ok(Math.abs(parseFloat(q('.kb-row')[0].querySelectorAll('.kb-key')[0].style.borderRadius) - firstRadius) < 0.6, '圆角跟随设置且不超过键面短边的一半');
     /* 越界值被夹回范围（App 端 a60.e/f/g 对越界也是回落默认） */
     numC.value = '99';
     numC._fire('change');
@@ -1056,7 +1064,7 @@ console.log('== 按键外观：圆角 / 水平间隙 / 垂直间隙 ==');
     $('layout-select').value = 'numpad';
     $('layout-select')._fire('change');
     const gEl = q('.kb-grid')[0];
-    const gCol = parseFloat(String(gEl.style.gap).split(/\s+/)[0]);
+    const gCol = 2 * parseFloat(String(gEl.querySelector('.kb-key').style.margin).split(/\s+/)[1]);
     const wantG = FE.gridGaps(FE.state.profile.layouts['numpad'].sections[0].columns,
       FE.state.profile.layouts['numpad'].sections[0].rows, unitNow, 5).colGap;
     ok(Math.abs(gCol - wantG) < 0.01, '网格 gap 与 FE.gridGaps 同口径（渲染与测试共用一份计算）');
@@ -1077,6 +1085,9 @@ $('op-load-example').click();
 ok(!!FE.state.profile.layouts.default && !!FE.state.profile.layouts.numpad, 'cc lite 加载成功');
 ok($('preview-kb').textContent.indexOf('ㄅ') >= 0, '注音符号键渲染');
 eq(q('.kb-row').length, 5, '5 行渲染');
+eq(q('.kb-badge-lp').length, 0, '默认实机键面不叠加编辑器角标');
+$('pt-annotations').checked = true;
+$('pt-annotations')._fire('change');
 ok(q('.kb-badge-lp').length >= 1, '长按角标（蓝色）渲染');
 ok(q('.kb-badge-hold').length === 1, '按住角标（橙色）渲染');
 ok($('op-status').textContent.indexOf('已加载示例') >= 0, '状态提示显示');
@@ -1957,8 +1968,8 @@ FE.renderAll();
   eq(key.style.color, '#FFFFFFFF', '基础 text 应用到按键');
   ok(String(key.style.boxShadow).indexOf('#00000040') >= 0, '基础 shadow 转 CSS 语义（含透明色，alpha 移到末尾）');
   /* 提示四边：hint 是兜底，hintTop/hintBottom 按边覆盖 */
-  eq(q('.kb-hint-up', key)[0].style.color, '#123456', 'hintTop 只作用于上滑提示');
-  eq(q('.kb-hint-down', key)[0].style.color, '#654321', 'hintBottom 只作用于下滑提示');
+  eq(q('.kb-hint-up', key)[0].style.color, '#123456FF', 'hintTop 只作用于上滑提示');
+  eq(q('.kb-hint-down', key)[0].style.color, '#654321FF', 'hintBottom 只作用于下滑提示');
   /* 8 位 Foxy 色（#AARRGGBB）→ CSS（#RRGGBBAA）：彩·气泡场景，不透明粉蓝 */
   FE.state.profile.keys['qwerty.q'].colors.background = '#FF52F7BD';
   FE.renderAll();
@@ -2016,17 +2027,21 @@ FE.renderAll();
   $('pt-shift').checked = false;
   $('pt-shift')._fire('change');
   FE.renderAll();
-  const shiftKey = q('.kb-key').find(k => k.querySelectorAll('.kb-icon-wrap').length > 0);
-  ok(!!shiftKey, '找到带图标的 Shift 修饰键');
+  const shiftKey = q('.kb-key').find(k => String(k.getAttribute('title')).includes('qwerty.shift'));
+  ok(!!shiftKey, '找到当前布局的 Shift 修饰键');
   $('pt-shift').checked = true;
   $('pt-shift')._fire('change');
-  const shiftKey2 = q('.kb-key').find(k => k.querySelectorAll('.kb-icon-wrap').length > 0);
-  eq(shiftKey2.style.background, '#222222', 'Shift 激活时 modifierLocked 覆盖 modifierActive');
-  eq(shiftKey2.style.color, '#222222', 'modifierLocked 的 text 同样生效');
-  ok(shiftKey2.style.boxShadow === 'none', '修饰键激活时默认隐藏普通阴影');
-  shiftKey2._fire('pointerdown');
-  eq(shiftKey2.style.background, '#333333', 'pressed 优先级高于 modifierLocked');
-  shiftKey2._fire('pointerup');
+  const shiftKey2 = q('.kb-key').find(k => String(k.getAttribute('title')).includes('qwerty.shift'));
+  eq(shiftKey2.style.background, '#111111', '一次性 Shift 不泄漏锁定态底色');
+  eq(shiftKey2.style.color, '#111111', '一次性 Shift 采用激活态文字色');
+  $('pt-lock-shift').checked = true;
+  $('pt-lock-shift')._fire('change');
+  const lockedKey = q('.kb-key').find(k => String(k.getAttribute('title')).includes('qwerty.shift'));
+  eq(lockedKey.style.background, '#222222', '锁定状态才使用 modifierLocked');
+  eq(lockedKey.style.boxShadow, 'none', '锁定态无显式阴影时隐藏阴影');
+  lockedKey._fire('pointerdown');
+  eq(lockedKey.style.background, '#333333', 'pressed 优先级高于 modifierLocked');
+  lockedKey._fire('pointerup');
   $('pt-shift').checked = false;
   $('pt-shift')._fire('change');
 
@@ -2326,7 +2341,7 @@ await sleep(350);
   ok($('preview-meta').textContent.indexOf('上方触控区') >= 0, 'meta 说明 text_editor 的上下结构');
   const textEditorUnit = FE.state.portraitW / 10;
   const textEditorHeightK = FE.PREVIEW_HEIGHT_K;
-  const textEditorFrameExpected = Math.max(96, FE.state.textEditorPreviewFrameUnits * textEditorUnit * textEditorHeightK);
+  const textEditorFrameExpected = 5 * Math.round(textEditorUnit * textEditorHeightK);
   eq(parseFloat(q('.kb-text-editor-frame')[0].style.height).toFixed(2), textEditorFrameExpected.toFixed(2), 'text_editor frame 高度沿用普通布局总高度');
   eq(q('.kb-text-editor-touchpad-area')[0].style.marginTop, FE.kbDp(4, textEditorUnit) + 'px', '触控板顶部保留 4dp');
   eq(q('.kb-text-editor-touchpad')[0].style.margin, FE.kbDp(8, textEditorUnit) + 'px', '触控板四周保留 8dp');
@@ -2334,7 +2349,7 @@ await sleep(350);
   const textEditorNormal = FE.compileLayout(FE.state.profile, 'default', { status: FE.state.status });
   const textEditorLastRow = textEditorNormal.sections[textEditorNormal.sections.length - 1].rows.slice(-1)[0];
   eq(parseFloat(q('.kb-text-editor-bottom')[0].style.height).toFixed(2),
-    (textEditorLastRow.heightUnits * textEditorUnit * textEditorHeightK).toFixed(2), '底部编辑行沿用普通键盘最后一行高度');
+    (textEditorLastRow.heightUnits * textEditorFrameExpected / textEditorNormal.totalUnits).toFixed(2), '底部编辑行沿用普通键盘最后一行高度');
   documentStub._openDialogs.length = 0;
   q('.kb-text-editor-bottom .kb-key')[0].click();
   ok(!$('key-inspector').hidden, '有效 text_editor 底部按键打开属性面板');
@@ -2367,8 +2382,10 @@ await sleep(350);
   $('layout-select')._fire('change');
   eq(q('.kb-row').length, 4, '切回 default 后恢复普通四行预览');
 
-  /* 分体横屏只加宽：行高、字号都不动；切回竖屏行高恢复（回退 W/2 反推） */
-  $('preview-kb').clientWidth = 380;
+  const previewHost = $('preview-kb');
+  let narrowWidth = 380, wideWidth = 760;
+  Object.defineProperty(previewHost, 'clientWidth', { configurable: true,
+    get() { return this.classList.contains('kb-split') ? wideWidth : narrowWidth; } });
   FE.state.splitMode = false;
   FE.state.portraitW = null;
   FE.renderAll();
@@ -2377,9 +2394,7 @@ await sleep(350);
   $('pt-split').checked = true;
   $('pt-split')._fire('change');
   ok($('preview-kb').classList.contains('kb-split'), '分体预览挂 kb-split 宽屏类');
-  /* 模拟横屏变宽：宽度 380→760，行高与字号必须与竖屏一致 */
-  $('preview-kb').clientWidth = 760;
-  FE.renderAll();
+  eq(previewHost.clientWidth, 760, '分体容器按宽模式测量');
   eq(q('.kb-row')[0].style.height, portraitRowH, '分体横屏只加宽，行高不变');
   eq(q('.kb-label', q('.kb-key')[0])[0].style.fontSize, portraitLabelFs, '分体横屏字号不变');
   ok(q('.kb-key.kb-spacer').length >= 1, '分体预览含 foxy.Spacer 占位');
@@ -2387,7 +2402,6 @@ await sleep(350);
   ok($('preview-meta').textContent.indexOf('常规') >= 0, 'meta 显示常规高度对照');
   ok(q('#layout-sections .section-card').length >= 1, '分体模式下区段编辑器渲染 split 片段');
   /* 切回竖屏：宽度恢复，行高与字号不得被横屏"污染" */
-  $('preview-kb').clientWidth = 380;
   $('pt-split').checked = false;
   $('pt-split')._fire('change');
   eq(q('.kb-row')[0].style.height, portraitRowH, '切回竖屏后行高恢复');
@@ -2400,7 +2414,7 @@ await sleep(350);
   eq(FE.heightPctToK(31).toFixed(2), '1.38', '31% 换算 1.38（默认）');
   eq(FE.heightPctToK(15).toFixed(2), '0.67', '15% 下限换算');
   eq(FE.heightPctToK(60).toFixed(2), '2.67', '60% 上限换算');
-  eq(FE.heightPctToK('oops'), 1.38, '非法输入回退默认');
+  eq(FE.heightPctToK('oops'), FE.heightPctToK(29), '非法输入回退默认 29%');
   /* 滑杆拖到 40%：行高拉长、宽与字不动 */
   $('pt-height').value = '40';
   $('pt-height')._fire('input');
@@ -2410,10 +2424,9 @@ await sleep(350);
   const tallRowH = q('.kb-row')[0].style.height;
   ok(parseFloat(tallRowH) > parseFloat(portraitRowH), '行高拉长（' + portraitRowH + ' → ' + tallRowH + '）');
   eq(q('.kb-label', q('.kb-key')[0])[0].style.fontSize, portraitLabelFs, '拉高后字号不变');
-  /* 滑回 31% 恢复默认高度 */
-  $('pt-height').value = '31';
+  $('pt-height').value = '29';
   $('pt-height')._fire('input');
-  eq(q('.kb-row')[0].style.height, portraitRowH, '滑回 31% 行高恢复');
+  eq(q('.kb-row')[0].style.height, portraitRowH, '滑回 29% 行高恢复');
   /* 持久化：草稿里有百分比，boot 恢复后滑杆/K/显示三处对齐 */
   $('pt-height').value = '40';
   $('pt-height')._fire('input');
@@ -2439,7 +2452,6 @@ await sleep(350);
   {
     const savedLs = FE.state.landscapeMode;
     const savedSp = FE.state.splitMode;
-    $('preview-kb').clientWidth = 380;
     FE.state.landscapeMode = false;
     FE.state.splitMode = false;
     FE.state.portraitW = null;
@@ -2455,9 +2467,9 @@ await sleep(350);
     /* 关键：**仍是常规布局** —— 键数与行高/字号都不因变宽而变 */
     eq(q('.kb-key').length, portraitKeys, '横屏键数与竖屏相同（未切 split 片段）');
     eq(FE.state.splitMode, false, '横屏**不**置 splitMode（不切片段）');
-    $('preview-kb').clientWidth = 760;
-    FE.renderAll();
-    eq(q('.kb-row')[0].style.height, portraitH2, '横屏只加宽，行高不变（仍是竖屏 unit 口径）');
+    eq(q('.kb-row')[0].style.height, portraitH2, '没有高度覆盖时横屏只加宽，不压扁按键');
+    eq(FE.previewGeometry({totalUnits: 5}, 36, 760, true, 37).height,
+      FE.previewGeometry({totalUnits: 3}, 36, 760, false, 37).height, '分体与常规的行权重只负责分配高度，不决定画布高度');
     eq(q('.kb-label', q('.kb-key')[0])[0].style.fontSize, portraitFs2, '横屏字号不变');
     ok($('preview-meta').textContent.indexOf('横屏') >= 0, 'meta 标出横屏宽屏预览');
     ok($('preview-meta').textContent.indexOf('常规布局') >= 0, 'meta 强调仍渲染常规布局');
@@ -2467,6 +2479,7 @@ await sleep(350);
     $('pt-split')._fire('change');
     ok(FE.state.landscapeMode === false && $('pt-landscape').checked === false,
       '开分体自动取消横屏（两者互斥）');
+    eq(q('.kb-row')[0].style.height, portraitH2, '此布局横屏与分体第一行等高');
     /* 反向：开横屏自动关掉分体 */
     $('pt-split').checked = false;
     $('pt-split')._fire('change');
@@ -2479,11 +2492,19 @@ await sleep(350);
     $('pt-landscape')._fire('change');
     ok(FE.state.splitMode === false && $('pt-split').checked === false,
       '开横屏自动取消分体（反向互斥）');
+    ok(q('.split-banner .pill.active')[0].textContent.includes('常规布局'), '从分体直接切横屏，区段编辑器也返回常规布局');
+    narrowWidth = wideWidth = 320;
+    FE.renderPreviewOnly();
+    eq(FE.state.portraitW, 320, '宽屏模式中缩小窗口，基准宽度随视口更新');
+    narrowWidth = 380; wideWidth = 760;
+    FE.renderPreviewOnly();
+    eq(q('.kb-row')[0].style.height, portraitH2, '保持横屏放大窗口后恢复原有行高');
 
     /* 收尾：恢复竖屏 */
     $('pt-landscape').checked = false;
     $('pt-landscape')._fire('change');
-    $('preview-kb').clientWidth = 380;
+    delete previewHost.clientWidth;
+    previewHost.clientWidth = 380;
     FE.state.splitMode = savedSp;
     FE.state.landscapeMode = savedLs;
     FE.renderAll();
@@ -2543,7 +2564,7 @@ await sleep(350);
   bannerBtns[1].click(); /* 切到分体 */
   ok(FE.state.splitMode === true, '横幅切换进入分体模式');
   ok(q('.split-banner .mini-button.primary').length >= 1, '无片段时提供「从常规布局生成」');
-  ok($('preview-kb').textContent.indexOf('没有分体') >= 0, '无片段时预览给出提示');
+  ok($('preview-meta').textContent.indexOf('显示常规布局') >= 0 && q('.kb-key').length > 0, '无分体片段时预览常规键面并在状态栏说明回退');
   /* 生成 */
   q('.split-banner .mini-button.primary')[0].click();
   ok(FE.state.profile.layouts.default.split != null, '生成 split 片段');
@@ -4072,7 +4093,7 @@ await sleep(350);
     const symTab = tabs.find(t => t.dataset.tab === 'tab-symbols');
     ok(!!themeTab, '存在「主题」标签按钮');
     ok(!!symTab, '存在「符号面板」标签按钮');
-    ok(themeTab.classList.contains('tab-theme'), '主题按钮有分隔样式类');
+    eq(themeTab.getAttribute('aria-controls'), 'tab-theme', '主题标签关联主题面板');
     /* 新 tab 排在 tab-popup 之后 → 前面按索引取的 tabs[0]/tabs[3] 不受影响。
      * ⚠️ 这里用 ok(... === ...) 而不是 eq：DOM 桩节点带 parentNode 循环引用，
      * eq 内部要 JSON.stringify，会抛「Converting circular structure to JSON」。 */
@@ -4211,7 +4232,7 @@ await sleep(350);
       const leaked = layoutOpts.filter(v => FE.EXAMPLE_META[v] && FE.EXAMPLE_META[v].kind !== 'layout');
       eq(leaked, [], '★ 布局下拉没有混入非布局类（混入=' + leaked.join(',') + '）');
       ok(layoutOpts.indexOf('layout-variant.json') >= 0,
-        '布局下拉仍含 layout-variant.json（内置默认布局的来源，不能被镜像清掉）');
+        '布局下拉保留独立的 layout-variant.json 仓颉示例');
 
       /* ③ 主题下拉列出预置主题，且**显示名用主题自己的 name**（App 端按 name 定位文件，
        *    文件名只是给人看的标签；两者不一致时让用户看到真实 name 更有用） */
@@ -4437,8 +4458,7 @@ await sleep(350);
     ok(/\.kb-key\.pressed\s*\{[^}]*filter:\s*none/.test(cssSrc2),
       '按下态显式 filter:none（悬停中按下同样不提亮，显示值 = 配置值）');
     const hoverM = cssSrc2.match(/\.kb-key:hover\s*\{[^}]*brightness\(([\d.]+)\)/);
-    ok(!!hoverM && parseFloat(hoverM[1]) <= 1.1,
-      'hover 提亮系数很小（仅网页交互反馈，手机端无此效果）');
+    ok(!hoverM, '悬停不改变实际配色');
 
     /* ---- 源码级：阴影是「向下 1dp 的实心圆角层」，不是模糊阴影（§2.5） ----
      * ⚠️ 偏移量必须**按 dp 换算**（`FE.kbDp(1, unit)`）而非写死 1px ——
@@ -5142,7 +5162,7 @@ console.log('== 符号面板预览 ==');
      *    这样两边一切换预览盒子大小完全相同。 */
     const symUnits = FE.layoutHeightUnits(FE.state.profile.layouts[FE.state.layoutName]);
     const symUnit = FE.state.portraitW / 10;
-    const wantPanelH = symUnits * symUnit * FE.PREVIEW_HEIGHT_K;
+    const wantPanelH = FE.previewGeometry({totalUnits:symUnits}, symUnit, FE.state.portraitW, false, FE.state.previewHeightPct).height;
     const pv = q('.sym-pv')[0];
     ok(pv && Math.abs(parseFloat(pv.style.height) - wantPanelH) < 1,
       '面板高度 = 布局预览高度（' + (pv && pv.style.height) + ' vs ' + wantPanelH.toFixed(1) + 'px）');
@@ -5360,7 +5380,6 @@ console.log('== 拖动手势（drag）面板 ==');
   duDlg.querySelectorAll('.dialog-toolbar .primary')[0].click();
   eq(dragUpper.feedback, 'key', '大写 feedback 重新保存归一化为小写');
   ok(dragUpper.left && dragUpper.left.type === 'key', '方向槽位原样保留');
-  /* 大写 VIBRATE 命中 vibrate option → 保存时按默认省略该字段（语义同为 vibrate） */
   documentStub._openDialogs.length = 0;
   let dragVib = 'UNSET';
   FE.openGestureDialog({
@@ -5373,7 +5392,7 @@ console.log('== 拖动手势（drag）面板 ==');
     s.querySelectorAll('option').some(o => o.getAttribute('value') === 'none'))[0];
   eq(dvFb.value, 'vibrate', '大写 VIBRATE 回填到 vibrate option');
   dvDlg.querySelectorAll('.dialog-toolbar .primary')[0].click();
-  ok(dragVib.feedback === undefined, 'VIBRATE 重新保存省略字段（默认即 vibrate）');
+  eq(dragVib.feedback, 'vibrate', '显式 vibrate 可以覆盖引用的 key / none，保存不能当作继承');
   ok(dragVib.left && dragVib.left.type === 'key', 'VIBRATE 用例方向槽位保留');
 
   /* 「清除（置 null 屏蔽继承）」把整条 drag 置 null（文档：drag:null 删除 drag） */
@@ -5587,6 +5606,8 @@ console.log('== 键盘上方工具栏预览 ==');
 {
   const savedTheme = FE.state.themeProfile;
   const savedShow = FE.state.previewToolbar;
+  const savedView = FE.state.toolbarPreviewView;
+  FE.state.toolbarPreviewView = 'overview';
   const savedIcons = FE.state.toolbarIcons;
 
   FE.state.previewToolbar = true;
@@ -5625,7 +5646,7 @@ console.log('== 键盘上方工具栏预览 ==');
   ok(!row.style.paddingRight, '行内不再预留控制键的位置（行尾没有展开键了）');
   eq(q('.kbt-fade', host).length, 2, '轨道两端各有一层渐隐提示');
   const mainChips = q('.kbt-chip', host);
-  eq(mainChips.length, 11, '一次画全部按钮：main 7 个 + expanded 5 个，去重后 11 个（theme 与 keyboard_tools 同一按钮）');
+  eq(mainChips.length, 12, '图标总览：两个组去重，保留额外的语音样本');
   ok(mainChips.some(function (c) { return c.getAttribute('data-toolbar-btn') === 'schema'; }), '工具栏含「方案」按钮');
   /* 输入法开关是**文字 chip**（at0.java:1533-1573：iconRes=0 走 TextView 分支，
    * label 取 switch 的 states 当前项）。文案以 App 源码为准（用户口径）：
@@ -5675,7 +5696,7 @@ console.log('== 键盘上方工具栏预览 ==');
    * 全部按钮一次画在同一行里；行尾没有展开/收起 chip，多的靠轨道横向拖出来。 */
   const allChips = q('.kbt-chip', host);
   const allIds = allChips.map(function (c) { return c.getAttribute('data-toolbar-btn'); });
-  eq(allIds, ['schema', 'deploy', 'settings', 'clipboard', 'keyboard_tools', 'rime_switches',
+  eq(allIds, ['schema', 'deploy', 'settings', 'clipboard', 'text_services', 'keyboard_tools', 'rime_switches',
     'hide_keyboard', 'size', 'one_hand', 'split_keyboard', 'voice'],
     '列表 = main 组顺序 + expanded 组顺序（按按钮去重后拼接）');
   /* 用户问「为什么工具栏有两个主题按钮」：实机 keyboard_tools（label=主题、ic_tool_theme、
@@ -5805,6 +5826,7 @@ console.log('== 键盘上方工具栏预览 ==');
 
   FE.state.themeProfile = savedTheme;
   FE.state.previewToolbar = savedShow;
+  FE.state.toolbarPreviewView = savedView;
   FE.state.toolbarIcons = savedIcons;
   FE.renderPreviewOnly();
 }
@@ -5928,8 +5950,7 @@ console.log('== 工具栏/字体：样式与页面结构 ==');
   ok(/setPointerCapture/.test(tbSrc) && /typeof\s+track\.setPointerCapture\s*===\s*'function'/.test(tbSrc),
     '拖动用 setPointerCapture 且对 DOM 桩做能力守卫');
   ok(/suppressClick/.test(tbSrc), '拖动后吞掉误触的 click（不会把拖动当成点按钮）');
-  ok(/RIME_STATES\s*=\s*\['中文',\s*'西文'\]/.test(tbSrc),
-    '输入法开关文案取 App 源码原文 中文/西文（不缩写不取首字）');
+  eq(FE.previewSwitchStates.ascii_mode, ['中文','西文'], '工具栏与键面共用内置方案文案，不缩写或取首字');
   /* 字体预览消费点：键面主标签 + 手势提示 + 长按徽标（App 端是两个字体槽，编辑器只有一个入口） */
   ok(/\.kb-label\s*\{[^}]*font-family:\s*var\(--kb-preview-font/.test(cssSrc), '.kb-label 消费 --kb-preview-font');
   ok(/\.kb-hint\s*\{[^}]*font-family:\s*var\(--kb-preview-font/.test(cssSrc), '.kb-hint 消费 --kb-preview-font（水彩布局的汉字都在提示位）');
@@ -6085,6 +6106,38 @@ console.log('== 布局包：工具栏文件与共享定义 profile ==');
     ok(String($('op-status').textContent).indexOf('已改用共享定义') >= 0, '状态行报告切换结果');
     ok(FE.state.profile.icons['my.b'] != null, '切换后 profile 合并的是 alt.json 的图标');
     ok(FE.state.profile.icons['my.a'] == null, '切换后不再合并 default.json 的图标');
+
+    const menu = label => ({ type: 'foxy.popup-profile', schemas: { default: { '1': [label] } } });
+    const profile = { layouts: { default: { sections: [{ type: 'rows', rows: [[{ref:'rime.a', longPress:{popupKey:'1'}}]] }] } } };
+    const entry = (path, data) => ({ path, text: JSON.stringify(data) });
+    const first = 'menus/popups/first.json', second = 'menus/popups/second.json';
+    const menus = FE.planFolderImport([entry('menus/layouts/demo.json', profile), entry(first, menu('甲')), entry(second, menu('乙'))]);
+    FE.loadFromFolderPlan(menus, 'menus/layouts/demo.json');
+    const picker = $('op-folder-popup'), report = $('op-folder-report');
+    const choose = path => { picker.value = path; picker._fire('change'); };
+    ok(!$('op-folder-popup-row').hidden && picker.value === '' && report.textContent.includes('未自动载入'), '相同覆盖无名字线索时显示未选状态');
+    eq(FE.state.popupProfile.schemas.default, {}, '歧义时清空上一份弹出菜单');
+    FE.mutate(() => { FE.state.profile.author = '保留布局修改'; });
+    choose(first);
+    eq(FE.state.folderPopupPath, first, '选择器记录来源的完整相对路径');
+    eq(FE.state.popupProfile.schemas.default['1'], ['甲'], '选择器实际载入所选文件');
+    ok(report.textContent.includes(first) && FE.state.profile.author === '保留布局修改', '切换弹出菜单保留布局修改、报告实际路径');
+    const previousConfirm = FE.uiConfirm;
+    try {
+      FE.restorePopupJsonDraft('未应用文字');
+      FE.uiConfirm = async () => false;
+      choose(second); await sleep(0);
+      eq([picker.value, FE.state.folderPopupPath, FE.readPopupJsonDraft()], [first, first, '未应用文字'], '取消替换保留菜单来源和未应用草稿');
+      FE.uiConfirm = async () => true;
+      choose(second); await sleep(0);
+      eq([picker.value, FE.state.folderPopupPath, FE.readPopupJsonDraft()], [second, second, null], '确认替换后草稿与显示来源同步');
+    } finally { FE.uiConfirm = previousConfirm; }
+    $('top-undo')._fire('click');
+    eq([picker.value, FE.state.popupProfile.schemas.default['1']], [first, ['甲']], '撤销同时还原菜单与文件来源');
+    FE.loadPopupProfileText(JSON.stringify(menu('另选')), 'first.json');
+    eq([picker.value, FE.state.folderPopupPath], ['', null], '单独导入即便同名也不冒充包内来源');
+    FE.applyProfileText(JSON.stringify(profile));
+    ok($('op-folder-popup-row').hidden && $('op-folder-defs-row').hidden, '单文件布局隐藏已失效的包内选择器');
   } finally {
     FE.state.toolbarConfig = savedCfg;
     FE.state.toolbarIcons = savedIcons;

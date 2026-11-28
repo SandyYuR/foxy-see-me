@@ -45,7 +45,7 @@
       <div class="preview-toolbar">
         <div class="layout-tabs" id="layout-tabs"></div>
         <details class="preview-control-group" id="preview-state-controls">
-          <summary>状态模拟 <span>仅预览</span></summary>
+          <summary>状态模拟 <span id="pt-state-summary">未启用</span></summary>
         <div class="preview-toggles">
           <!-- 键盘状态开关（Shift/组字/ASCII/停用/分体/状态标签/高度）只对**布局**有意义；
                切到「符号面板」页时整组隐藏，只留下面的深浅配色（符号面板底也跟它走）。
@@ -58,16 +58,24 @@
             <label class="check"><input type="checkbox" id="pt-ctrl"> Ctrl</label>
             <label class="check"><input type="checkbox" id="pt-alt"> Alt</label>
             <label class="check"><input type="checkbox" id="pt-meta"> Meta</label>
+            <details class="pt-locks"><summary>锁定修饰键</summary>
+              <label class="check"><input type="checkbox" id="pt-lock-shift"> 锁定 Shift</label>
+              <label class="check"><input type="checkbox" id="pt-lock-ctrl"> 锁定 Ctrl</label>
+              <label class="check"><input type="checkbox" id="pt-lock-alt"> 锁定 Alt</label>
+              <label class="check"><input type="checkbox" id="pt-lock-meta"> 锁定 Meta</label>
+            </details>
             <label class="check"><input type="checkbox" id="pt-composing"> 组字</label>
             <label class="check"><input type="checkbox" id="pt-ascii"> ASCII</label>
             <label class="check"><input type="checkbox" id="pt-disabled"> 停用</label>
             <label class="check" title="预览当前布局的分体版本"><input type="checkbox" id="pt-split"> 分体</label>
             <label class="check" title="加宽预览，查看横屏效果；仍使用常规布局"><input type="checkbox" id="pt-landscape"> 横屏</label>
-            <label class="mini-label">状态标签示例 <input id="pt-status-text" type="text" class="mini-input" size="8" value="朙月拼音"></label>
+            <label class="mini-label" title="预览 default 时优先选择与当前 Rime 方案 ID 同名的布局">方案 ID <input id="pt-schema-id" type="text" class="mini-input" size="10" value="pinyin_simp"></label>
+            <label class="mini-label" title="没有同 ID 布局时按方案名称匹配；schema_name 键显示此名称">方案名称 <input id="pt-status-text" type="text" class="mini-input" size="10" value="袖珍简化字拼音"></label>
             <!-- 选项条件开关：由 app.js 的 renderPreviewOptionToggles() 按「条件里出现过的
                  选项名 + 常开选项」动态填充（编辑器读不到 schema 的 switches 声明）。
                  条件里一个选项名都没有时整组隐藏 —— 那时勾选不会改变任何渲染结果。 -->
             <span class="pt-options" id="pt-options"></span>
+            <button type="button" class="mini-button" id="pt-clear-states" title="不改变布局、屏幕方向或方案">清除按键状态</button>
           </div>
         </div>
         </details>
@@ -82,7 +90,7 @@
         <div class="preview-toggles preview-toggles-geom">
           <div class="pt-geom-sliders" id="pt-geom-sliders">
             <!-- 高度：模拟手机上键盘高度占屏幕的百分比（Foxy 设置里的键盘高度），只拉高预览、不改宽不改字 -->
-            <label class="mini-label" title="调整预览高度，不修改布局文件">高度 <input id="pt-height" type="range" min="15" max="60" step="1" value="31" class="mini-range" aria-label="预览键盘高度百分比"><span id="pt-height-val">31%</span></label>
+            <label class="mini-label" title="模拟全局高度；布局指定当前方向高度时优先使用布局值">高度 <input id="pt-height" type="range" min="10" max="90" step="1" value="29" class="mini-range" aria-label="预览键盘高度百分比"><span id="pt-height-val">29%</span></label>
             <!-- 按键外观三项：对应 Foxy「设置 → 键盘外观」的同名设置。
                  取值范围与默认值照 App 端（圆角 0–24 默认 6、水平 0–16 默认 3、
                  垂直 0–16 默认 4），依据见 foxy-render-spec.md §2.7。
@@ -93,6 +101,7 @@
             <label class="mini-label" title="调整预览按键的圆角大小">圆角 <input id="pt-corner" type="number" min="0" max="24" step="1" value="6" class="mini-input num-input" aria-label="按键圆角 dp"><span id="pt-corner-unit" class="pt-unit">dp</span></label>
             <label class="mini-label" title="调整预览按键之间的水平间距">水平间隙 <input id="pt-gap-h" type="number" min="0" max="16" step="1" value="3" class="mini-input num-input" aria-label="按键水平间隙 dp"><span id="pt-gap-h-unit" class="pt-unit">dp</span></label>
             <label class="mini-label" title="调整预览按键之间的垂直间距">垂直间隙 <input id="pt-gap-v" type="number" min="0" max="16" step="1" value="4" class="mini-input num-input" aria-label="按键垂直间隙 dp"><span id="pt-gap-v-unit" class="pt-unit">dp</span></label>
+            <label class="mini-label" title="设置主图标尺寸以及有滑动提示时给主标签保留的键面比例">主标签占比 <input id="pt-main-label" type="number" min="40" max="80" step="1" value="56" class="mini-input num-input" aria-label="主标签占比"><span id="pt-main-label-unit" class="pt-unit">%</span></label>
             <!-- 按键边框 / 按键描边 / 滑动提示：都对应 Foxy「设置 → 主题效果」里的同名全局开关
                  （SharedPreferences `foxy_theme`，**不在主题 JSON 里**）。
                  取值范围与默认值照 App：key_border_enabled 默认 true、key_stroke_enabled 默认 false、
@@ -110,11 +119,13 @@
               <input type="checkbox" id="pt-hint-down" checked> 下滑</label>
             <label class="mini-label" title="显示左右滑动提示；需先开启滑动提示">
               <input type="checkbox" id="pt-hint-side" checked> 侧滑</label>
+            <label class="mini-label" title="额外标出长按、按住与弹出菜单；这些角标不会出现在实机键面上"><input type="checkbox" id="pt-annotations"> 编辑角标</label>
           </div>
           <!-- 深浅键盘：**与主题编辑页的槽位（light/dark）是同一个状态**，
                改这里等于在主题页切槽位，反之亦然（见 app.js 的 setPreviewSlot）。
                语义上就是 Foxy 主题文件里的两套槽位，不是两个无关的预览档位。
                符号页也保留它（面板底跟它走）。 -->
+          <label class="mini-label">工具栏 <select id="pt-toolbar-view" class="mini-select" aria-label="工具栏预览视图"><option value="main">实机主栏</option></select></label>
           <label class="mini-label" title="切换浅色或深色配色，与主题页同步">键盘 <select id="pt-theme" class="mini-select" aria-label="预览配色（与主题页槽位联动）">
             <option value="dark">深色</option>
             <option value="light" selected>浅色</option>
@@ -131,7 +142,7 @@
       </div>
       <details class="preview-legend-details"><summary>查看按键标记说明</summary>
       <div class="preview-legend">
-        角标说明：<span class="lg-lp">右上蓝色 = 长按提示</span>（longPress.label，如 ⌫、⇪）·
+        开启「预览外观 → 编辑角标」后：<span class="lg-lp">右上蓝色 = 长按提示</span>（longPress.label，如 ⌫、⇪）·
         <span class="lg-hold">右上橙色 = 按住提示</span>（hold.label，如语音）·
         <span class="lg-popup">底中 ⌄ = 长按弹出菜单</span>（longPress.popupKey，候选在「弹出菜单」页编辑）·
         上/下/左/右灰色小字 = 滑动提示 ·
@@ -143,22 +154,24 @@
       <div id="batch-key-tools" class="batch-key-tools" aria-label="批量编辑按键"></div>
     </details>
 
+    <div class="tabs" role="tablist" aria-label="编辑器功能">
+      <button type="button" role="tab" id="nav-layout" class="tab active" data-tab="tab-layout" aria-controls="tab-layout" aria-selected="true" tabindex="0">布局编辑</button>
+      <button type="button" role="tab" id="nav-keys" class="tab" data-tab="tab-keys" aria-controls="tab-keys" aria-selected="false" tabindex="-1">按键定义</button>
+      <button type="button" role="tab" id="nav-actions" class="tab" data-tab="tab-actions" aria-controls="tab-actions" aria-selected="false" tabindex="-1">动作与宏</button>
+      <button type="button" role="tab" id="nav-popup" class="tab" data-tab="tab-popup" aria-controls="tab-popup" aria-selected="false" tabindex="-1">弹出菜单</button>
+      <button type="button" role="tab" id="nav-toolbar" class="tab" data-tab="tab-toolbar" aria-controls="tab-toolbar" aria-selected="false" tabindex="-1">工具栏</button>
+      <button type="button" role="tab" id="nav-theme" class="tab" data-tab="tab-theme" aria-controls="tab-theme" aria-selected="false" tabindex="-1">主题</button>
+      <button type="button" role="tab" id="nav-symbols" class="tab" data-tab="tab-symbols" aria-controls="tab-symbols" aria-selected="false" tabindex="-1">符号面板</button>
+    </div>
     <aside id="key-inspector" class="key-inspector is-empty" aria-label="按键属性"></aside>
     </div>
-
-    <!-- ===================== 标签页 ===================== -->
-    <div class="tabs" role="tablist" aria-label="编辑器功能">
-      <button type="button" class="tab active" data-tab="tab-layout" aria-controls="tab-layout" aria-selected="true">布局编辑</button>
-      <button type="button" class="tab" data-tab="tab-keys" aria-controls="tab-keys" aria-selected="false">按键定义</button>
-      <button type="button" class="tab" data-tab="tab-actions" aria-controls="tab-actions" aria-selected="false">动作与宏</button>
-      <button type="button" class="tab tab-popup" data-tab="tab-popup" aria-controls="tab-popup" aria-selected="false">弹出菜单</button>
-      <button type="button" class="tab tab-toolbar" data-tab="tab-toolbar" aria-controls="tab-toolbar" aria-selected="false">工具栏</button>
-      <button type="button" class="tab tab-theme" data-tab="tab-theme" aria-controls="tab-theme" aria-selected="false">主题</button>
-      <button type="button" class="tab tab-symbols" data-tab="tab-symbols" aria-controls="tab-symbols" aria-selected="false">符号面板</button>
-    </div>
+    <nav class="page-navigator" aria-label="当前工作文件与定位">
+      <span id="current-file" class="current-file"></span>
+      <label>本页定位 <select id="section-jump" class="mini-select" aria-label="跳到当前页的编辑分区"><option value="">选择分区…</option></select></label>
+    </nav>
 
     <!-- ===================== 布局编辑 ===================== -->
-    <section class="tabpanel active" id="tab-layout" role="tabpanel">
+    <section class="tabpanel active" id="tab-layout" role="tabpanel" aria-labelledby="nav-layout">
       <div class="workbench">
         <div class="col-main">
           <details class="card" open>
@@ -188,6 +201,10 @@
               <select id="op-folder-defs" class="mini-select wide" aria-label="文件夹内的共享定义文件"></select>
               <span class="status dim">definitions/*.json 各自是一份 profile</span>
             </div>
+            <div id="op-folder-popup-row" class="form-row form-inline" hidden>
+              <label class="mini-label" for="op-folder-popup">包内弹出菜单</label>
+              <select id="op-folder-popup" class="mini-select wide"></select>
+            </div>
             <!-- 需要补选文件夹时的醒目提示（选中 definitions.json，或布局仍有引用解析不了） -->
             <div id="op-folder-hint" class="form-row form-inline folder-hint" hidden>
               <span id="op-folder-hint-text" class="folder-hint-text"></span>
@@ -210,6 +227,7 @@
               <button id="layout-del" class="mini-button danger">删除</button>
             </div>
             <div id="layout-settings" class="settings-block">
+              <div id="ls-geometry-scope" class="status"></div>
               <div class="mini-title">布局高度覆盖（可选，百分比 10–90）</div>
               <div class="form-grid-2 height-override-grid">
                 <div class="form-row form-inline">
@@ -263,7 +281,7 @@
     </section>
 
     <!-- ===================== 按键定义 ===================== -->
-    <section class="tabpanel" id="tab-keys" role="tabpanel">
+    <section class="tabpanel" id="tab-keys" role="tabpanel" aria-labelledby="nav-keys">
       <details class="card" open>
         <summary>按键定义（keys）— 可复用按键与手势</summary>
         <div class="def-toolbar">
@@ -295,7 +313,7 @@
     </section>
 
     <!-- ===================== 动作与宏 ===================== -->
-    <section class="tabpanel" id="tab-actions" role="tabpanel">
+    <section class="tabpanel" id="tab-actions" role="tabpanel" aria-labelledby="nav-actions">
       <details class="card" open>
         <summary>动作定义（actions）</summary>
         <div class="def-toolbar">
@@ -333,7 +351,7 @@
     </section>
 
     <!-- ===================== 弹出菜单 ===================== -->
-    <section class="tabpanel" id="tab-popup" role="tabpanel">
+    <section class="tabpanel" id="tab-popup" role="tabpanel" aria-labelledby="nav-popup">
       <details class="card" open>
         <summary>弹出菜单文件</summary>
         <div class="toolbar">
@@ -386,7 +404,7 @@
     </section>
 
     <!-- ===================== 主题（foxy.keyboard-theme） ===================== -->
-    <section class="tabpanel" id="tab-theme" role="tabpanel">
+    <section class="tabpanel" id="tab-theme" role="tabpanel" aria-labelledby="nav-theme">
       <details class="card" open>
         <summary>主题文件</summary>
         <div class="toolbar">
@@ -425,6 +443,9 @@
       </details>
       <details class="card" open>
         <summary>背景图片</summary>
+        <button type="button" id="th-image-pick" class="mini-button">选择主题图片目录</button>
+        <input id="th-image-files" type="file" webkitdirectory multiple hidden>
+        <div id="th-image-status" class="status dim" role="status"></div>
         <div id="th-backgrounds"></div>
       </details>
       <details class="card" open>
@@ -464,7 +485,7 @@
     </section>
 
     <!-- ===================== 工具栏（foxy.toolbar） ===================== -->
-    <section class="tabpanel" id="tab-toolbar" role="tabpanel">
+    <section class="tabpanel" id="tab-toolbar" role="tabpanel" aria-labelledby="nav-toolbar">
       <details class="card" open>
         <summary>工具栏文件</summary>
         <div class="toolbar">
@@ -474,32 +495,41 @@
           <button id="tb-reset" class="mini-button">回到内置顺序</button>
         </div>
         <div id="tb-source" class="status dim">当前用的是内置默认顺序；导入主题包里的工具栏 JSON 后会换成它的按钮与顺序。</div>
+        <div id="tb-compat" class="status warn" hidden>这是旧式按钮表。编辑器可兼容预览，未经转换的文件不保证能在此版 Foxy 加载。 <button id="tb-convert" class="mini-button">转换为 App 按钮字典</button></div>
         <label class="check"><input type="checkbox" id="tb-preview" checked> 在预览里显示工具栏</label>
-        <div class="status dim">按钮图标仍由「主题 → 工具栏图标」或主题包里的 SVG 决定；本页只调整出现哪些按钮、顺序与显示名。</div>
+        <div class="status dim">在上方「预览外观 → 工具栏」查看主栏、展开容器或图标总览。预览不会执行手机动作。</div>
       </details>
       <details class="card" open>
         <summary>出现哪些按钮</summary>
         <div class="toolbar">
           <select id="tb-add-select" class="mini-select wide"></select>
+          <select id="tb-add-group" class="mini-select" aria-label="按钮加入分组"><option value="main">主栏</option><option value="expanded">展开组</option></select>
           <button id="tb-add" class="mini-button">加入工具栏</button>
+          <button id="tb-create" class="mini-button">新建自订按钮</button>
         </div>
         <div id="tb-main" class="tb-list"></div>
-        <div class="status dim">顺序即实机从左到右的顺序；图标从主题包里按文件名匹配，找不到时显示按钮名文字。</div>
+        <div class="status dim">主栏首项可固定在左侧，末项可固定在右侧。主栏列表为空时，实机回落到内置主栏。</div>
       </details>
       <details class="card" open>
-        <summary>展开组（预览里同一行显示，仅在导出时区分）</summary>
+        <summary>展开组（键盘工具）</summary>
         <div id="tb-expanded" class="tb-list"></div>
       </details>
       <details class="card" open>
         <summary>按钮名称</summary>
         <div id="tb-labels"></div>
       </details>
+      <details class="card" open>
+        <summary>工具栏 JSON</summary>
+        <p class="dim">在这里定义自订按钮、点按与长按、容器及图标。工具栏动作使用 <code>{"type":"app","action":"show_clipboard"}</code>，与布局里的 <code>command</code> 不同。文本处理按钮的长按菜单由 Foxy 固定。</p>
+        <div class="toolbar"><button id="tb-json-apply" class="mini-button primary">应用</button><button id="tb-json-discard" class="mini-button">放弃 JSON 草稿</button></div>
+        <textarea id="tb-json" class="json-editor" spellcheck="false" aria-label="工具栏 JSON"></textarea>
+      </details>
       <div id="toolbar-file-status" class="file-save-status" role="status"></div>
       <div id="tb-status" class="status"></div>
     </section>
 
     <!-- ===================== 符号面板（symbols / emoji / kaomoji） ===================== -->
-    <section class="tabpanel" id="tab-symbols" role="tabpanel">
+    <section class="tabpanel" id="tab-symbols" role="tabpanel" aria-labelledby="nav-symbols">
       <details class="card" open>
         <summary>符号面板文件</summary>
         <div class="toolbar">
@@ -581,6 +611,7 @@
   </footer>
 
   <script src="./js/data.js"></script>
+  <script src="./js/android-vector.js"></script>
   <script src="./js/default-profile.js"></script>
   <script src="./js/examples-bundle.js"></script>
   <script src="./js/app.js"></script>
@@ -593,12 +624,14 @@
   <script src="./js/macro-editor.js"></script>
   <script src="./js/popup-editor.js"></script>
   <script src="./js/theme-editor.js"></script>
+  <script src="./js/theme-images.js"></script>
   <script src="./js/color-source.js"></script>
   <script src="./js/symbol-editor.js"></script>
   <script src="./js/symbol-preview.js"></script>
   <script src="./js/font-preview.js"></script>
   <script src="./js/toolbar-preview.js"></script>
   <script src="./js/toolbar-editor.js"></script>
+  <script src="./js/toolbar-button.js"></script>
   <script src="./js/batch-editor.js"></script>
   <script src="./js/workspace.js"></script>
   <script src="./js/workspace-reset.js"></script>

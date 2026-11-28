@@ -29,15 +29,15 @@ var FE = (window.FE = window.FE || {});
  * 值为准（缺省 false，见 §2.5），颜文字这类多字符条目才默认 true。 */
 FE.SYMBOL_KINDS = [
   {
-    id: 'symbols', type: 'foxy.symbols', label: '符号', dir: 'symbols', file: 'symbols.json', multiLine: false,
+    id: 'symbols', type: 'foxy.symbols', label: '符号', dir: 'symbols', file: 'symbols.json', builtin: '新版内置符号.json', multiLine: false,
     desc: '单字符符号（每行 6 格）'
   },
   {
-    id: 'emoji', type: 'foxy.emoji', label: 'Emoji', dir: 'emoji', file: 'emoji.json', multiLine: false,
+    id: 'emoji', type: 'foxy.emoji', label: 'Emoji', dir: 'emoji', file: 'emoji.json', builtin: '新版内置表情.json', multiLine: false,
     desc: 'Emoji 表情（每行 6 格）'
   },
   {
-    id: 'kaomoji', type: 'foxy.kaomoji', label: '颜文字', dir: 'kaomoji', file: 'kaomoji.json', multiLine: true,
+    id: 'kaomoji', type: 'foxy.kaomoji', label: '颜文字', dir: 'kaomoji', file: 'kaomoji.json', builtin: '新版内置颜文字.json', multiLine: true,
     desc: '多字符颜文字（每行 1 格，默认 multiLine）'
   }
 ];
@@ -450,7 +450,13 @@ function sp() {
   ensureSymbolState();
   var kind = state.symbolKind;
   if (!FE.isPlainObject(state.symbolProfiles[kind])) {
-    state.symbolProfiles[kind] = FE.normalizeSymbolProfile(kind, null);
+    var raw = state.symbolProfiles[kind];
+    if (!Object.prototype.hasOwnProperty.call(state.symbolProfiles, kind)) {
+      var bucket = FE.SYMBOL_EXAMPLE_FILES && FE.SYMBOL_EXAMPLE_FILES[kind];
+      var text = bucket && bucket[FE.symbolKindMeta(kind).builtin];
+      if (typeof text === 'string') raw = JSON.parse(text);
+    }
+    state.symbolProfiles[kind] = FE.normalizeSymbolProfile(kind, raw);
   }
   state.symbolProfile = state.symbolProfiles[kind];
   return state.symbolProfiles[kind];
@@ -459,12 +465,8 @@ function sp() {
 function switchSymbolKind(kind) {
   ensureSymbolState();
   var meta = FE.symbolKindMeta(kind);
-  state.symbolProfiles[state.symbolKind] = sp();       /* 先把当前类别存回 */
   state.symbolKind = meta.id;
-  if (!FE.isPlainObject(state.symbolProfiles[meta.id])) {
-    state.symbolProfiles[meta.id] = FE.normalizeSymbolProfile(meta.id, null);
-  }
-  state.symbolProfile = state.symbolProfiles[meta.id];
+  sp();
   state.symbolSelEntry = null;
   renderSymJson(true);
   return state.symbolProfile;
@@ -515,6 +517,7 @@ function symGroupDisplayNames(groups) {
  * 三、渲染
  * ================================================================ */
 function renderSymbolsTab() {
+  if (state.activeTab !== 'tab-symbols') return;
   ensureSymbolState();
   sp();
   renderSymToolbar();
@@ -938,7 +941,6 @@ function initSymbolsTab() {
   if (!host) return;                                        /* 骨架未提供符号页 → 不接线 */
   symInited = true;
   ensureSymbolState();
-  sp();
 
   /* 类别切换：按 kind 存/取状态 */
   on('sym-kind', 'change', function () {
@@ -999,18 +1001,13 @@ function initSymbolsTab() {
     if (!FE.isPlainObject(map)) return null;
     var bucket = map[kind];
     if (!FE.isPlainObject(bucket)) return null;
-    var names = Object.keys(bucket);
-    return names.length ? names[0] : null;
+    var nativeName = FE.symbolKindMeta(kind).builtin;
+    return Object.prototype.hasOwnProperty.call(bucket, nativeName) ? nativeName : Object.keys(bucket)[0] || null;
   }
   function symExampleOptionLabel(kind, meta) {
     var fn = symExampleFile(kind);
     if (!fn) return '内置样例：' + meta.label;
-    var p = null;
-    try { p = FE.normalizeSymbolProfile(kind, JSON.parse(FE.SYMBOL_EXAMPLE_FILES[kind][fn])); }
-    catch (e) { p = null; }
-    var n = p ? p.groups.length : 0;
-    var cnt = p ? p.groups.reduce(function (a, g) { return a + g.symbols.length; }, 0) : 0;
-    return '示例：' + fn + '（' + n + ' 组 · ' + cnt + ' 条）';
+    return '示例：' + fn;
   }
   function renderSymExampleOptions() {
     if (!ex) return;

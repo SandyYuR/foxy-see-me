@@ -6,9 +6,6 @@
  *   - 图标**成对状态**（未激活用 icon，激活用 activeIcon + accentColor）；
  *   - 哪些图标自带实色（原样渲染）、哪些是单色可染色（跟随 toolTextColor/accentColor）。
  *
- * ⚠️ 按钮列表（用户口径）：**main + expanded 合成一条完整列表，全部一次画出来**，
- *    不再有「展开态 / 收起态」两种状态、也不再有行尾那枚展开按钮。内容比键盘宽时
- *    由 .kbt-track 横向滚动（拖动 / 滚轮 / 触摸）去看后面的图标。
  *
  * 权威依据（foxy_re 反编译）：
  *   - 容器底色 os.java:76 setBackgroundColor(a.e())；e() = key_border_enabled ? altKeyboardColor : candidateBarColor
@@ -35,6 +32,7 @@
     deploy: { label: '部署' },
     settings: { label: '设置' },
     clipboard: { label: '剪贴板' },
+    text_services: { label: '文本处理' },
     voice: { label: '语音' },
     hide_keyboard: { label: '收起键盘' },
     keyboard_tools: { label: '键盘工具' },
@@ -45,15 +43,11 @@
     split_keyboard: { label: '分体键盘' }
   };
 
-  /* 默认两态列表（vj0.java:300-301 的 k(Context)）。
-   * 注意 main 里没有「收起」（expanded 只有 4 项是 App 默认）。
-   * 这里在 expanded 末尾追加 voice：App 的默认展开组不含它，但用户在 vj0 的
-   * toolbar.json 里可以自行添加；网页预览按用户口径把「语音」也放进展开组，
-   * 这样才能看到主题包里的「语音/语音激活2」这对图标。 */
   FE.TOOLBAR_DEFAULT = {
-    main: ['schema', 'deploy', 'settings', 'clipboard', 'keyboard_tools', 'rime_switches', 'hide_keyboard'],
-    expanded: ['theme', 'size', 'one_hand', 'split_keyboard', 'voice']
+    main: ['schema', 'deploy', 'settings', 'clipboard', 'text_services', 'keyboard_tools', 'rime_switches', 'hide_keyboard'],
+    expanded: ['theme', 'size', 'one_hand', 'split_keyboard']
   };
+  FE.TOOLBAR_ICON_FIELDS = ['icon', 'activeIcon', 'processingIcon', 'resultIcon'];
 
   /* 文件名（去掉扩展名）→ 按钮 id。**精确表，不做模糊匹配**。
    * 这是主题作者给 svg 起的中文名（水彩包 19 个 / 蓝狐狸包 15 个的并集）。 */
@@ -185,6 +179,16 @@
    * 显示名取的也是 R.string.tool_theme（「主题」）—— 即它复用主题图标，不是纯文字 chip。
    * （旧版这里写「无图标」，与反编译不符，导致预览里它掉进 TextView 分支只剩文字。） */
   BUILTIN.keyboard_tools = BUILTIN.theme;
+  function lineIcon(path, width) {
+    return V('<path fill="none" stroke="currentColor" stroke-width="' + width + '" stroke-linecap="round" stroke-linejoin="round" d="' + path + '"/>');
+  }
+  var SERVICE_ICONS = {
+    icon: lineIcon('M3.5,7V5H14V7 M8.75,5V19 M6.25,19H11.25 M17.5,9C18,12 18.5,12.5 21.5,13C18.5,13.5 18,14 17.5,17C17,14 16.5,13.5 13.5,13C16.5,12.5 17,12 17.5,9Z', 1.8),
+    activeIcon: V('<path fill="currentColor" d="M7,5H17Q19,5 19,7V17Q19,19 17,19H7Q5,19 5,17V7Q5,5 7,5Z"/>'),
+    processingIcon: lineIcon('M6,3.5H18 M6,20.5H18 M7,3.5V6C7,9 10,10.5 12,12C14,13.5 17,15 17,18V20.5 M17,3.5V6C17,9 14,10.5 12,12C10,13.5 7,15 7,18V20.5', 1.8),
+    resultIcon: lineIcon('M4.5,12.5L9.5,17.5L19.5,6.5', 2)
+  };
+  BUILTIN.text_services = SERVICE_ICONS.icon;
   FE.TOOLBAR_BUILTIN_SVG = BUILTIN;
 
   /* ---------------- 预览渲染 ---------------- */
@@ -209,13 +213,37 @@
   }
 
   /* 当前预览要用的图标定义：state.toolbarIcons[id] = { icon, activeIcon } */
-  function iconOf(id, active) {
+  function sourceDoc() { return (st().toolbarRaw || {}).sourceDoc || {}; }
+  function sourceButton(id, doc) {
+    var buttons = (doc || sourceDoc()).buttons;
+    if (Array.isArray(buttons)) return buttons.find(function (entry) { return entry && entry.id === id; });
+    return own(buttons, id) ? buttons[id] : null;
+  }
+  function appActionOf(id) {
+    var button = sourceButton(id), click = button && button.click;
+    return click && click.type === 'app' && typeof click.action === 'string' ? click.action : '';
+  }
+  function serviceAction(id, action) {
+    return id === 'text_services' || action === 'toggle_text_service' || /^service\.[a-z0-9][a-z0-9._-]{0,63}\/[a-z][a-z0-9.-]{0,63}\/[a-z0-9][a-z0-9._-]{0,63}$/.test(action);
+  }
+  FE.toolbarServiceAction = serviceAction;
+  function isService(id) {
+    var button = sourceButton(id);
+    return serviceAction(button && button.id || id, appActionOf(id));
+  }
+  FE.toolbarIsTextService = isService;
+  function iconOf(id, active, phase) {
     var icons = st().toolbarIcons || {};
     var bag = own(icons, id) ? icons[id] : null;
     var alias = own(FE.TOOLBAR_ICON_ALIAS, id) ? FE.TOOLBAR_ICON_ALIAS[id] : null;
     if (!bag && alias && own(icons, alias)) bag = icons[alias];
+    if (isService(id)) {
+      var slot = own(SERVICE_ICONS, phase) ? phase : 'icon';
+      var serviceIcon = bag && renderedIcon(bag[slot]);
+      return { markup: serviceIcon || SERVICE_ICONS[slot], from: serviceIcon ? 'theme' : 'builtin' };
+    }
     if (bag) {
-      var fields = active ? ['activeIcon', 'icon'] : ['icon', 'activeIcon'];
+      var fields = active ? ['activeIcon', 'icon'] : ['icon'];
       for (var i = 0; i < fields.length; i++) {
         var markup = renderedIcon(bag[fields[i]]);
         if (markup) return { markup: markup, from: 'theme' };
@@ -243,8 +271,9 @@
   }
 
   /* 往 chip 里放图标：22dp 方缩略框，图标颜色跟着 chip 的 color（currentColor）走。 */
-  function putIcon(el, markup, unit) {
+  function putIcon(el, markup, unit, tintable) {
     var box = FE.h('span', { class: 'kb-icon-wrap kbt-icon' });
+    if (tintable) box.classList.add('kb-icon-monochrome');
     box.style.width = dp(SPEC.iconDp, unit) + 'px';
     box.style.height = dp(SPEC.iconDp, unit) + 'px';
     box.innerHTML = markup;
@@ -267,25 +296,36 @@
    *
    * 预览直接读 state.status.ascii_mode（与 #pt-ascii 复选框同一份状态），
    * 于是勾选复选框时工具栏文字与键面文字在同一帧里一起变。 */
-  var RIME_STATES = ['中文', '西文'];   // states: [ 中文, 西文 ]（源码原文）
-  function rimeSwitchLabel() {
-    return st().status && st().status.ascii_mode ? RIME_STATES[1] : RIME_STATES[0];
+  function rimeSwitchLabel(name) {
+    var status = st().status || {}, states = FE.previewSwitchStates[name];
+    var active = name === 'ascii_mode' ? status.ascii_mode : (status.options || {})[name];
+    return states[active ? 1 : 0];
   }
 
-  function chip(id, active, unit) {
+  function chip(id, active, unit, phase) {
     /* 用户编辑/导入的标签优先，空标签也保留；未定义时再取 App 内置名。 */
     var labels = st().toolbarLabels || {};
     var builtin = own(FE.TOOLBAR_BUTTONS, id) ? FE.TOOLBAR_BUTTONS[id] : null;
     var def = { label: own(labels, id) && typeof labels[id] === 'string' ? labels[id]
       : (id === 'keyboard_tools' ? '主题' : (builtin ? builtin.label : id)) };
-    var isSwitch = (id === 'rime_switches');
-    var pick = isSwitch ? null : iconOf(id, active);
+    var switchName = id === 'rime_switches' ? 'ascii_mode' : (id.startsWith('switch:') ? id.slice(7) : '');
+    var isSwitch = own(FE.previewSwitchStates, switchName);
+    var pick = isSwitch ? null : iconOf(id, active, phase);
     var fg = active ? css('accentColor') : css('toolTextColor');
     var el = chipShell(id, unit);
     el.classList.toggle('is-active', !!active);
     el.setAttribute('data-toolbar-active', active ? 'true' : 'false');
     el.setAttribute('aria-label', def.label || id);
-    if (active && fg) el.style.boxShadow = 'inset 0 0 0 2px ' + fg;
+    if (active && fg) {
+      if (st().toolbarPreviewView === 'overview') el.style.boxShadow = 'inset 0 0 0 2px ' + fg;
+      else if (pick && !phase) {
+        var normal = iconOf(id, false);
+        if (normal && normal.markup === pick.markup) {
+          el.classList.add('kbt-active-mark');
+          el.style.setProperty('--active-mark-color', fg);
+        }
+      }
+    }
     if (pick) {
       var tintable = FE.iconTintable(pick.markup);
       if (tintable && fg) el.style.color = fg;
@@ -295,7 +335,7 @@
         (pick.from === 'theme'
           ? (tintable ? '主题图标 · 单色，跟随主题文字色' : '主题图标 · 自带实色，原样渲染')
           : '内置矢量 · 跟随主题文字色') + '）';
-      putIcon(el, pick.markup, unit);
+      putIcon(el, pick.markup, unit, tintable);
     } else {
       /* 无图标 → 纯文字 chip（w20.java 的 TextView 分支：18sp、内边距 10dp×2dp）。
        * 宽度改由 flex 撑开（App 端是 wrap_content），所以撤掉 shell 的定宽。 */
@@ -309,10 +349,8 @@
       el.style.whiteSpace = 'nowrap';
       if (fg) el.style.color = fg;
       if (isSwitch) {
-        var lab = rimeSwitchLabel();
-        el.title = '输入法开关（switch:ascii_mode）· 当前「' + lab +
-          '」· 与预览工具栏的 ascii_mode 复选框联动' +
-          '（文案取 schema states 原文：中文 / 西文）';
+        var lab = rimeSwitchLabel(switchName);
+        el.title = '内置方案开关 ' + switchName + ' · 当前「' + lab + '」';
         el.appendChild(FE.h('span', { class: 'kbt-label' }, lab));
       } else {
         el.title = def.label + '（无图标，实机显示文字）';
@@ -320,6 +358,7 @@
       }
     }
     if (active) el.title += ' · 已激活';
+    if (phase) el.setAttribute('data-service-slot', phase);
     return el;
   }
 
@@ -342,6 +381,11 @@
     if (s.splitMode) set.split_keyboard = true;
     if (preview.size === true) set.size = true;
     if (preview.one_hand === true) set.one_hand = true;
+    if (preview.voice === true) set.voice = true;
+    eachButton(sourceDoc().buttons, function (id) {
+      var action = appActionOf(id);
+      if ((action === 'toggle_key_sound' || action === 'toggle_key_vibration') && preview[action] === true) set[id] = true;
+    });
     return set;
   }
   FE.toolbarActiveSet = activeSet;
@@ -373,6 +417,43 @@
     return out;
   };
 
+  FE.toolbarScene = function (config, doc, view) {
+    var cfg = config || FE.TOOLBAR_DEFAULT, file = doc || {}, pins = own(cfg, 'pins') ? cfg.pins : (file.pins || {});
+    var main = cfg.main && cfg.main.length ? cfg.main : FE.TOOLBAR_DEFAULT.main;
+    var containers = Object.create(null);
+    var slots = [], popup = [];
+    function known(id) { return own(FE.TOOLBAR_BUTTONS, id) || !!sourceButton(id, file); }
+    var expanded = keepIds(cfg.expanded).filter(known);
+    if (!expanded.length) expanded = FE.TOOLBAR_DEFAULT.expanded;
+    containers.keyboard_tools = { trigger: expanded[0], title: '键盘工具', contents: expanded,
+      popup: Array.isArray(file.builtinContainerPopups) && file.builtinContainerPopups.indexOf('keyboard_tools') >= 0 };
+    containers.rime_switches = { trigger: 'rime_switches', title: '输入法开关（内置方案）',
+      contents: Object.keys(FE.previewSwitchStates || {}).map(function (name) { return 'switch:' + name; }),
+      popup: Array.isArray(file.builtinContainerPopups) && file.builtinContainerPopups.indexOf('rime_switches') >= 0 };
+    Object.keys(file.containers || {}).forEach(function (id) {
+      var entry = file.containers[id];
+      if (id === 'keyboard_tools' || id === 'rime_switches' || !plainObject(entry) || !known(entry.trigger || id)) return;
+      containers[id] = { trigger: entry.trigger || id, title: entry.title || id, contents: keepIds(entry.contents).filter(known), popup: entry.popup === true };
+    });
+    var groups = main.filter(function (id, index) { return own(containers, id) && main.indexOf(id) === index; });
+    function append(id, displayId, side) { slots.push({ id: id, displayId: displayId, pin: side === 'left' || side === 'right' ? side : null }); }
+    if (view === 'overview') {
+      var ids = FE.toolbarAllIds(cfg);
+      if (!config) ids.push('voice');
+      ids.forEach(function (id) { append(id, id); });
+    } else main.forEach(function (id) {
+      var container = containers[id], side = own(pins, id) ? pins[id] : null;
+      if (container) {
+        if (view !== 'container:' + id || container.popup || side) append(id, container.trigger, side);
+        if (view === 'container:' + id) {
+          if (container.popup) popup = container.contents;
+          else container.contents.forEach(function (child) { append(child, child); });
+        }
+      } else if (known(id)) append(id, id, side);
+    });
+    return { slots: slots, popup: popup, groups: groups, containers: containers };
+  };
+
   /* ---------------- 横向滚动轨道（用户口径：工具栏没有固定宽度） ----------------
    * App 里工具栏与候选栏是同一层级的横向布局（ox.java:646-649 两个 -1×0 weight 80 的兄弟），
    * 内容多了就横向滑动，不存在「工具栏宽度」这个概念。网页预览照此改成：
@@ -389,6 +470,7 @@
     dragState = null;
     suppressClick = false;
     st().toolbarPreviewActive = {};
+    st().toolbarServiceSlot = 'icon';
   };
 
   function canScrollX(track) {
@@ -492,16 +574,25 @@
     /* host 直接铺在键盘面板底色上（os.java:76 setBackgroundColor(a.e()) 是**容器**底色，
      * 与键盘容器同一套配色解析），所以这里不再自带宽高与圆角，
      * 也不写底色 —— 否则会多出一条「比键盘窄/底色不同」的假差异。 */
-    host.className = 'kbt';
-    host.style.background = 'transparent';
+    var overview = s.toolbarPreviewView === 'overview';
+    host.className = overview ? 'kbt' : 'kbt kbt-native';
+    host.style.background = overview ? 'transparent' : (barBg() || 'transparent');
     /* 两端的渐隐层是 host 的绝对定位子节点，所以 host 要做它们的定位参照。 */
     host.style.position = 'relative';
 
-    /* 用户口径（m08645）：**一次显示全部按钮** —— 主组 + 展开组拼成一条完整列表，
-     * 不再有「展开/收起」两种状态、也没有行尾那枚展开按钮。
-     * 装不下时靠 .kbt-track 横向拖动查看后面的图标。 */
-    var cfg = s.toolbarConfig || FE.TOOLBAR_DEFAULT;
-    var ids = FE.toolbarAllIds(cfg);
+    var scene = FE.toolbarScene(s.toolbarConfig, sourceDoc(), s.toolbarPreviewView);
+    var viewSelect = document.getElementById('pt-toolbar-view');
+    if (viewSelect) {
+      FE.clearEl(viewSelect);
+      viewSelect.appendChild(FE.h('option', { value: 'main' }, '实机主栏'));
+      scene.groups.forEach(function (id) {
+        var container = scene.containers[id];
+        viewSelect.appendChild(FE.h('option', { value: 'container:' + id }, (container.popup ? '弹出：' : '展开：') + container.title));
+      });
+      viewSelect.appendChild(FE.h('option', { value: 'overview' }, '图标总览（非实机）'));
+      if (!overview && scene.groups.indexOf(String(s.toolbarPreviewView).slice(10)) < 0) s.toolbarPreviewView = 'main';
+      viewSelect.value = s.toolbarPreviewView;
+    }
 
     var track = FE.h('div', { class: 'kbt-track' });
 
@@ -515,18 +606,29 @@
     /* 对齐：os.java:56 setJustifyContent(4)，按 attrs.xml:566-573 的枚举 4 = space_around
      * （每项两侧各分「剩余空间/项数」的一半，首尾也留半格），所以不是 space-between。
      * 内容装不下时 row 按 max-content 长出去，space_around 自然退化成行首紧凑排列。 */
-    row.style.justifyContent = 'space-around';
+    row.style.justifyContent = overview ? 'space-around' : 'flex-start';
     /* 宽度由内容决定（无限宽），但在内容较短时至少铺满视口 —— 两种情形都是实机观感。 */
     row.style.width = 'max-content';
     row.style.minWidth = '100%';
     /* 间距：实机是每个 chip 自带 chipGap 3dp 四边外边距（w20.java:314-316），相邻净距 6dp。
      * 这里用 3dp 行内 gap 作紧凑近似（相邻净距 6dp 会让一行太松散）。 */
-    row.style.gap = dp(SPEC.gapDp, u) + 'px';
+    row.style.gap = dp(SPEC.gapDp * (overview ? 1 : 2), u) + 'px';
+    if (!overview) row.style.padding = dp(4, u) + 'px ' + dp(4 + SPEC.gapDp, u) + 'px';
     /* 行内不再预留任何控制键的位置：行尾没有展开/收起 chip 了，
      * 预留内距只会在「内容刚好装下」时凭空多出可滚动量。 */
     row.style.boxSizing = 'border-box';
     var act = activeSet();
-    ids.forEach(function (id) { row.appendChild(chip(id, !!act[id], u)); });
+    var left = FE.h('div', { class: 'kbt-pinned kbt-pinned-left' });
+    var right = FE.h('div', { class: 'kbt-pinned kbt-pinned-right' });
+    function sceneChip(id) {
+      var phase = isService(id) ? s.toolbarServiceSlot || 'icon' : null;
+      return chip(id, !!act[id] || (!!phase && phase !== 'icon'), u, phase);
+    }
+    scene.slots.forEach(function (item) {
+      var node = sceneChip(item.displayId);
+      node.setAttribute('data-toolbar-btn', item.id);
+      (item.pin === 'left' ? left : item.pin === 'right' ? right : row).appendChild(node);
+    });
     track.appendChild(row);
 
     var fadeL = FE.h('div', { class: 'kbt-fade kbt-fade-l' });
@@ -535,12 +637,18 @@
     /* 右端不再被控制 chip 占位，渐隐层与左端等宽（对称提示「这边还有图标」）。 */
     fadeR.style.width = dp(SPEC.fadeDp, u) + 'px';
 
+    if (left.firstChild) host.appendChild(left);
     host.appendChild(track);
-    host.appendChild(fadeL);
-    host.appendChild(fadeR);
+    if (right.firstChild) host.appendChild(right);
+    if (overview) { host.appendChild(fadeL); host.appendChild(fadeR); }
+    if (scene.popup.length) {
+      var menu = FE.h('div', { class: 'kbt-popup', 'aria-label': '工具栏弹出菜单预览' });
+      scene.popup.forEach(function (id) { menu.appendChild(sceneChip(id)); });
+      host.appendChild(menu);
+    }
 
     bindTrack(track, host, fadeL, fadeR);
-    return { ids: ids.slice(), scrollable: canScrollX(track) };
+    return { ids: scene.slots.map(function (item) { return item.id; }), scrollable: canScrollX(track) };
   };
 
   /* 重渲染（只刷新预览，不动数据/撤销栈） */
@@ -564,7 +672,7 @@
       var match = FE.toolbarIconMatch(base);
       if (!match) { report.unmatched.push(base); return; }
       var markup = typeof FE.iconMarkupFromPayload === 'function'
-        ? FE.iconMarkupFromPayload('svg:' + text.trim()) : null;
+        ? FE.iconMarkupFromPayload(text) : null;
       if (!markup) { report.skipped.push({ name: base, reason: '不是可渲染的 SVG' }); return; }
       if (!bag[match.id]) bag[match.id] = {};
       if (match.active) bag[match.id].activeIcon = markup;
@@ -598,11 +706,32 @@
     return (Array.isArray(ids) ? ids : []).filter(function (id) { return typeof id === 'string' && id; });
   }
   function sameValue(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+  FE.toolbarNeedsButtonConversion = function (doc) {
+    var buttons = doc && doc.buttons;
+    return Array.isArray(buttons) || (plainObject(buttons) && Object.keys(buttons).some(function (id) { return !plainObject(buttons[id]); }));
+  };
+  FE.nativeToolbarDocument = function (doc) {
+    var out = clonePlain(doc), source = out.buttons, buttons = Object.create(null);
+    if (!FE.toolbarNeedsButtonConversion(out)) return out;
+    Object.keys(source).forEach(function (key) {
+      var value = source[key], id = Array.isArray(source) ? (plainObject(value) && value.id) : key;
+      if (typeof id !== 'string' || !id.trim() || own(buttons, id)) throw Error('第 ' + key + ' 项缺少唯一按钮 ID，请在 JSON 中修正。');
+      if (typeof value === 'string') value = {id:id, icon:value};
+      if (!plainObject(value)) throw Error('按钮 ' + id + ' 不是可转换的对象，请在 JSON 中修正。');
+      buttons[id] = value;
+    });
+    out.buttons = buttons;
+    return out;
+  };
   function renderedIcon(value) {
     if (typeof value !== 'string' || !value.trim()) return null;
     return typeof FE.iconMarkupFromPayload === 'function' ? FE.iconMarkupFromPayload(value) : value;
   }
-  function sameIcon(a, b) { return a === b || renderedIcon(a) === renderedIcon(b); }
+  function sameIcon(a, b) {
+    if (a === b) return true;
+    var rendered = renderedIcon(a);
+    return rendered !== null && rendered === renderedIcon(b);
+  }
   FE.emptyToolbarModel = function () {
     return { main: [], expanded: [], labels: Object.create(null), icons: Object.create(null) };
   };
@@ -616,7 +745,7 @@
     if (!buttons || typeof buttons !== 'object') return;
     Object.keys(buttons).forEach(function (key) {
       var value = buttons[key];
-      var id = value && typeof value.id === 'string' && value.id ? value.id : (!Array.isArray(buttons) ? key : null);
+      var id = Array.isArray(buttons) ? (value && typeof value.id === 'string' && value.id) : key;
       if (id) visit(id, value, key);
     });
   }
@@ -630,17 +759,21 @@
       if (!plainObject(b)) return;
       if (typeof b.label === 'string') m.labels[id] = b.label;
       var bag = {};
-      ['icon', 'activeIcon'].forEach(function (field) {
+      FE.TOOLBAR_ICON_FIELDS.forEach(function (field) {
         if (typeof b[field] === 'string' && b[field].trim()) bag[field] = b[field];
       });
       if (Object.keys(bag).length) m.icons[id] = bag;
     });
     return m;
   }
+  FE.readToolbarModel = function (doc) {
+    if (!plainObject(doc) || (own(doc, 'type') && doc.type !== 'foxy.toolbar')) return null;
+    if (!plainObject(doc.toolbars) && doc.type !== 'foxy.toolbar') return null;
+    return modelFromDoc(doc);
+  };
   FE.toolbarStoreFromDoc = function (doc, fileName) {
-    if (!plainObject(doc) || (doc.type != null && doc.type !== 'foxy.toolbar')) return null;
-    if (!plainObject(doc.toolbars)) return null;
-    var m = modelFromDoc(doc);
+    var m = FE.readToolbarModel(doc);
+    if (!m) return null;
     var extra = {};
     Object.keys(doc).forEach(function (key) {
       if (['type', 'toolbars', 'buttons', 'version'].indexOf(key) < 0) setOwn(extra, key, clonePlain(doc[key]));
@@ -701,7 +834,7 @@
       }
       var before = own(oldIcons, id) ? oldIcons[id] : {};
       var after = own(icons, id) ? icons[id] : {};
-      ['icon', 'activeIcon'].forEach(function (field) {
+      FE.TOOLBAR_ICON_FIELDS.forEach(function (field) {
         var oldValue = before && before[field], value = after && after[field];
         if (sameIcon(oldValue, value)) return;
         var button = buttonFor(id);
@@ -717,7 +850,7 @@
     var bag = FE.state.toolbarIcons || {};
     var n = 0;
     Object.keys(bag).forEach(function (id) {
-      if (bag[id] && (bag[id].icon || bag[id].activeIcon)) n++;
+      if (bag[id] && FE.TOOLBAR_ICON_FIELDS.some(function (field) { return bag[id][field]; })) n++;
     });
     return n;
   };

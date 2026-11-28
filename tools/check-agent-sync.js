@@ -20,18 +20,16 @@ const mirrorPath = path.join(workspaceRoot, 'AGENT.md');     // 外层副本
 
 const write = process.argv.slice(2).includes('--write');
 
-function readNormalized(p) {
-  if (!fs.existsSync(p)) return null;
-  /* 统一换行并用 UTF-8 读取，避免 CRLF/LF 造成的假差异 */
-  return fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
+function readText(filePath) {
+  return fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf8') : null;
 }
 
-const authority = readNormalized(authorityPath);
+const authority = readText(authorityPath);
 if (authority === null) {
   console.error('✗ 找不到权威副本: ' + authorityPath);
   process.exit(1);
 }
-const mirror = readNormalized(mirrorPath);
+const mirror = readText(mirrorPath);
 
 if (mirror !== null && mirror === authority) {
   console.log('✓ 两份 AGENT.md 一致');
@@ -41,7 +39,7 @@ if (mirror !== null && mirror === authority) {
 }
 
 if (write) {
-  fs.writeFileSync(mirrorPath, authority, 'utf8');
+  fs.copyFileSync(authorityPath, mirrorPath);
   console.log('✓ 已用权威副本覆盖外层副本');
   console.log('  源: ' + authorityPath);
   console.log('  目标: ' + mirrorPath);

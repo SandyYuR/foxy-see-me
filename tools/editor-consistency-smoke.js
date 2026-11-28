@@ -69,7 +69,7 @@ require('./browser-harness').run(async({send,ev,sleep,root,errors})=>{
   await send('Emulation.setDeviceMetricsOverride',{width:393,height:851,deviceScaleFactor:1,mobile:true});await sleep(200);
   await ev('FE.cancelScrollRestore();window.scrollTo(0,0)');
   ok(await ev(`document.getElementById('key-inspector').getBoundingClientRect().height<130`),'手机空属性窗压缩为简短提示');
-  ok(await ev(`document.querySelector('.tabs').getBoundingClientRect().bottom<document.querySelector('.preview-panel').getBoundingClientRect().top`),'手机模块切换位于预览之前');
+  ok(await ev(`document.querySelector('.tabs').getBoundingClientRect().top>=document.querySelector('.preview-panel').getBoundingClientRect().bottom`),'手机模块切换位于预览下缘');
   const mobile=await ev(`({keyboard:document.getElementById('preview-kb').getBoundingClientRect().top+scrollY,import:document.getElementById('op-import').getBoundingClientRect().top+scrollY})`);
   console.log('Mobile metrics:',JSON.stringify(mobile));
   await ev(`document.querySelector('#preview-kb .kb-key').click();checkUi.set(document.querySelector('[aria-label="按键标签"]'),'新键');`);await sleep(180);

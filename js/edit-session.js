@@ -34,14 +34,22 @@ function moveInProfile(profile, target, location, dr, dk) {
 }
 FE.readEditorFields = function(root) {
   return Array.prototype.map.call(root.querySelectorAll('input,select,textarea'),function(e){
-    return {tag:e.tagName,type:e.type||'',value:e.value,checked:!!e.checked};
+    var field={tag:e.tagName,type:e.type||'',value:e.value,checked:!!e.checked};
+    var name=e.getAttribute('data-draft-field');
+    if(name)field.name=name;
+    return field;
   });
 };
 FE.restoreEditorFields = function(root,fields) {
-  (fields||[]).forEach(function(saved,index){
-    var e=root.querySelectorAll('input,select,textarea')[index];
+  var index=0;
+  (fields||[]).forEach(function(saved){
+    var controls=root.querySelectorAll('input,select,textarea');
+    var e=controls[index];
+    while(e&&e.getAttribute('data-draft-field')&&e.getAttribute('data-draft-field')!==saved.name)e=controls[++index];
+    if(!e||(saved.name&&e.getAttribute('data-draft-field')!==saved.name))return;
+    index++;
     var oldTextField=e&&e.tagName==='TEXTAREA'&&e.classList.contains('action-text-input')&&saved.tag==='INPUT'&&saved.type==='text';
-    if(!e||e.type==='file'||(!oldTextField&&(e.tagName!==saved.tag||(e.type||'')!==saved.type)))return;
+    if(e.type==='file'||(!oldTextField&&(e.tagName!==saved.tag||(e.type||'')!==saved.type)))return;
     if(e.value===saved.value&&!!e.checked===saved.checked)return;
     e.value=saved.value;if(e.type==='checkbox'||e.type==='radio')e.checked=saved.checked;
     e.dispatchEvent(new Event('input',{bubbles:true}));

@@ -7,7 +7,7 @@ description: Use when designing, editing, validating, or explaining Foxy keyboar
 
 Use this skill when working on Foxy keyboard layout JSON. The format is named-
 layout JSON with reusable key definitions and optional layout profiles. For all
-Foxy-owned JSON formats, consult the schemas under `schemas/`.
+Foxy-owned JSON formats, consult the schemas alongside this guide.
 
 ## Quick Start
 
@@ -163,9 +163,9 @@ current types, their schemas, and runtime locations are:
 
 | type | Schema | Runtime location |
 | --- | --- | --- |
-| `foxy.keyboard-layout` | `schemas/foxy-keyboard-layout.schema.json` | `frontend/layouts/*.json` |
-| `foxy.popup-profile` | `schemas/foxy-popup-profile.schema.json` | `frontend/popups/*.json` |
-| `foxy.definitions` | `schemas/foxy-definitions.schema.json` | `frontend/definitions.json` |
+| `foxy.keyboard-layout` | `foxy-keyboard-layout.schema.json` | `frontend/layouts/*.json` |
+| `foxy.popup-profile` | `foxy-popup-profile.schema.json` | `frontend/popups/*.json` |
+| `foxy.definitions` | `foxy-definitions.schema.json` | `frontend/definitions/*.json` (selected profile) |
 
 The type field is required for new files. For backward compatibility, a file
 without a type is accepted when its structure is valid and is normalized with
@@ -174,7 +174,7 @@ the expected type. A present but incorrect type is rejected.
 Shared `keys`, `actions`, and `macros` belong in the Foxy definitions file:
 
 ```text
-<external-files>/foxy/frontend/definitions.json
+<external-files>/foxy/frontend/definitions/<profile>.json
 ```
 
 ```json
@@ -192,6 +192,15 @@ Shared `keys`, `actions`, and `macros` belong in the Foxy definitions file:
   }
 }
 ```
+
+Shared definitions have their own profile selector, independent of the keyboard
+layout profile. Foxy uses the selected file, or the bundled definitions when
+the built-in profile is selected. The legacy `frontend/definitions.json` file
+is migrated to `frontend/definitions/default.json` when appropriate; the bundled
+asset remains `frontend/definitions.json`. References to `definitions.json`
+elsewhere in this guide mean the active shared definitions, not necessarily the
+legacy external file. Shared definitions may also contain `icons`. Local profile
+definitions override shared definitions with the same name in the same category.
 
 Popup profiles are separate files:
 
@@ -877,7 +886,7 @@ The supported key fields are:
 
 ```text
 label, shiftedLabel, weight, height, modifier, keyType, id,
- statusLabel, textSize, hintTextSize, icon, colors,
+ statusLabel, textSize, hintTextSize, icon, colors, modifierStates,
 tap, doubleTap, swipe, longPress, hold, drag
 ```
 
@@ -955,6 +964,53 @@ In a gesture reference, `label`/`hint` blank, `popup` becomes
 `false`, and `action`/`actions` become empty. `tap: null` keeps the inherited
 click gesture because every key must remain clickable; it is the only `null`
 that does not clear.
+
+### Modifier State Appearance
+
+Keys with a `modifier`, including `foxy.Shift`, may specify optional
+`modifierStates` appearance overrides. These change only the icon and label,
+never the modifier behavior or gesture actions. Supported states are `off`
+(inactive), `oneshot` (active for the next input), and `locked` (locked).
+
+```json
+{
+  "ref": "foxy.Shift",
+  "icon": "custom.shift.normal",
+  "modifierStates": {
+    "oneshot": { "icon": "custom.shift.active" },
+    "locked": { "icon": null, "label": "⇪" }
+  }
+}
+```
+
+Custom icon names must be defined in the profile or shared `icons` map.
+State icons also accept built-in names and inline SVG/XML payloads. Multicolour
+SVG artwork keeps its original colours.
+
+- Ordinary key fields supply the default appearance. An optional `off` entry
+  can override the inactive appearance specifically.
+- Omitted states and fields retain the existing key presentation. Without this
+  field, old layouts keep their previous behavior, including the built-in Shift
+  lock icon. Older app versions ignore the field and use ordinary key fields.
+- Icons take precedence over labels. Use `icon: null` to show a state's label
+  instead of an inherited icon; changing `label` alone does not clear the icon.
+  `label: null` clears the label to an empty string.
+- State appearance applies after Rime variants and placement overrides. A
+  placement may use `override.modifierStates` to patch individual states and
+  fields without changing the reusable definition.
+- A null state, such as `"locked": null`, removes that state's inherited
+  customization. `"modifierStates": null` clears all inherited state
+  customizations. Existing `colors.states` controls state colours independently.
+- Keys without a `modifier` do not use these state appearances.
+
+The layout editor shows three horizontal appearance slots for modifier keys:
+Default, Modifier active, and Modifier locked. Click a slot to edit its icon and
+label. Default edits the ordinary key appearance; the other slots edit state
+overrides. Confirm the parent key dialog to retain the edits.
+
+When validating these keys, check state transitions in both directions, including
+restoring the base icon after a locked text label, and verify that gesture actions
+remain unchanged. See `docs/modifier-states.md` for the feature documentation.
 
 ## Gestures
 
@@ -1194,6 +1250,31 @@ label.
 }
 ```
 
+### Suppressing an Inherited Key Variant
+
+A placement can disable one inherited key variant without changing the shared
+key definition or other placements. Add a variant with the same structural
+`when` condition and `remove: true`, directly or inside `override`:
+
+```json
+{
+  "ref": "qwerty.comma",
+  "override": {
+    "variants": [{
+      "when": { "rime": { "composing": true } },
+      "remove": true
+    }]
+  }
+}
+```
+
+This masks the inherited composing variant, allowing the normal comma behavior.
+It does not delete the key. Conditions are compared structurally; logically
+equivalent but differently written conditions are not interchangeable here.
+Other eligible inherited variants may still match. The editor also recognizes
+legacy condition-only masks; prefer explicit `remove: true` for new JSON.
+This is a key-variant feature, not a named-layout variant feature.
+
 The general precedence at every level is `referenced base < override < direct
 fields`. A selected definition variant is folded into the referenced definition
 before the placement's `override` and direct fields are applied, so an outer
@@ -1216,6 +1297,7 @@ data_directory_list / data_dir_list
 deploy / deploy_rime
 sync / sync_rime
 clipboard
+keyboard_layout / layout_profile / layout_picker
 theme / theme_list
 voice / voice_toggle
 voice_engine / voice_engine_list
@@ -1285,6 +1367,17 @@ the current editor selection. Both are used by drag gestures.
 }
 ```
 
+Installed plugins may register foreground app commands as `js.<appId>`:
+
+```json
+{ "type": "app", "command": "js.rewrite" }
+```
+
+The plugin must register that app ID for the command to execute. Do not invent
+plugin IDs or assume a plugin is installed. The action editor lists available
+plugin apps. Direct `app` commands also accept `paste`, `copy`, `cut`, and
+`select_all`; prefer the existing `foxy.*` references when suitable.
+
 For ordinary named keyboard layouts, use `switch_layout` with an explicit
 `layout` value. `symbols`, `emoji`, and `kaomoji` open built-in symbol panels,
 not named layouts from the current profile.
@@ -1339,6 +1432,21 @@ value is persisted only after the user completes the adjustment. If the active
 layout has a height override, Foxy updates that layout's corresponding field;
 otherwise it updates the global orientation-specific setting. Cancelling does
 not persist the preview.
+
+Named-layout `override` also supports `sidePaddingDp`,
+`sidePaddingLandscapeDp`, `bottomPaddingDp`, and `bottomPaddingLandscapeDp`.
+These are integer dp values from 0 through 150. They let one layout use different
+side/bottom spacing in portrait and landscape; omitted values use the normal
+settings fallback. Example:
+
+```json
+"override": {
+  "sidePaddingDp": 6,
+  "sidePaddingLandscapeDp": 12,
+  "bottomPaddingDp": 4,
+  "bottomPaddingLandscapeDp": 0
+}
+```
 
 ## Validation Checklist
 
@@ -1515,6 +1623,23 @@ uses `{ "macro": "name" }`, not `{ "type": "macro" }`.
 
 ## Macro Design Rules
 
+A macro step can also reference a key definition directly:
+
+```json
+{
+  "macros": {
+    "type_pair": [
+      { "ref": "rime.a" },
+      { "ref": "rime.b" }
+    ]
+  }
+}
+```
+
+Key references are retained by name and resolved when the step executes, rather
+than flattened into actions when the layout is parsed. A bare string still
+references an action name; `{ "ref": "..." }` references a key name.
+
 Macros are ordered lists of supported action objects. Put modifier flags on the
 individual key action that needs them. The parser also accepts an action
 reference string as a macro step, but the explicit `{ "action": "name" }`
@@ -1546,8 +1671,9 @@ Do not rely on a modifier action remaining active across later macro steps.
 Use the `meta` field on each modified key action. Do not nest a macro inside a
 macro: nested macro actions are discarded when converting macro steps.
 
-A step may be written three ways: a bare action-name string, an explicit
-`{ "action": "name" }`, or an inline action object. Strings are looked up in
+A step may be written as a bare action-name string, an explicit
+`{ "action": "name" }`, an inline action object, or a key reference
+`{ "ref": "key.name" }`. Strings are looked up in
 `actions`, not in `macros`. Macro steps may also be `app` actions, including
 candidate paging:
 
@@ -1572,6 +1698,22 @@ candidate paging:
 ```
 
 The first macro mixes all three step forms; the second shows `app` steps.
+
+## Graphical Layout Editor
+
+The editor supports author metadata, row reordering and sizing, grid cell
+geometry, split layout editing, and reusable keys, actions, macros, and icons.
+Existing definition dialogs expose delete and rename actions. Renaming updates
+typed references inside the current profile, including variants and split
+layouts, and participates in undo/redo. It does not rename references in other
+profiles or shared definition files. Names must be unique within the current
+profile's category; names in different categories or in shared definitions may
+coincide. Built-in key names and reserved icon names remain restricted.
+
+Deleting an inherited variant in the key editor creates a local mask, whereas
+deleting a local variant removes that entry. Confirm the parent key dialog to
+keep variant edits. Modifier keys show three horizontal appearance slots, as
+described under Modifier State Appearance.
 
 ## Selection and Fallback Behavior
 

@@ -21,6 +21,8 @@
   function own(obj, key) { return !!obj && Object.prototype.hasOwnProperty.call(obj, key); }
   function h() { return FE.h.apply(FE, arguments); }
   function $(id) { return document.getElementById(id); }
+  function targetGroup() { return $('tb-add-group') && $('tb-add-group').value === 'expanded' ? 'expanded' : 'main'; }
+  function source() { return (st().toolbarRaw || {}).sourceDoc || {}; }
   function setStatus(msg, tone) {
     var el = $('tb-status');
     if (!el) return;
@@ -35,6 +37,7 @@
     return {
       main: (cfg.main || []).slice(),
       expanded: (cfg.expanded || []).slice(),
+      pins: Object.assign(Object.create(null), own(cfg, 'pins') ? cfg.pins : source().pins),
       labels: Object.assign(Object.create(null), s.toolbarLabels || {}),
       icons: s.toolbarIcons || {}
     };
@@ -53,7 +56,15 @@
   function commit(model, msg) {
     changeToolbar(function () {
       var s = st();
+      var oldMain = (s.toolbarConfig || FE.TOOLBAR_DEFAULT).main || [];
+      if (JSON.stringify(oldMain) !== JSON.stringify(model.main)) {
+        Object.keys(model.pins).forEach(function (id) {
+          var pin = model.pins[id], edge = pin === 'left' ? model.main[0] : model.main[model.main.length - 1];
+          if ((pin === 'left' || pin === 'right') && id !== edge) delete model.pins[id];
+        });
+      }
       s.toolbarConfig = { main: model.main.slice(), expanded: model.expanded.slice() };
+      if (JSON.stringify(model.pins) !== JSON.stringify(source().pins || {})) s.toolbarConfig.pins = model.pins;
       s.toolbarLabels = model.labels;
       if (msg) setStatus(msg, 'ok');
     });
@@ -69,6 +80,9 @@
     model.main.concat(model.expanded).forEach(add);
     Object.keys(model.labels).forEach(add);
     Object.keys(model.icons).forEach(add);
+    var raw = source().buttons;
+    Object.keys(raw || {}).forEach(function (key) { add(Array.isArray(raw) ? (raw[key] || {}).id : key); });
+    Object.keys(source().containers || {}).forEach(add);
     return out;
   }
 
@@ -85,12 +99,13 @@
 
   function iconStateText(id, model) {
     var bag = own(model.icons, id) ? model.icons[id] : {};
+    if (FE.toolbarIsTextService(id)) return '文本处理 · 四态图标';
     if (bag.icon && bag.activeIcon) return '两态图标';
     if (bag.icon) return '常态图标';
     if (bag.activeIcon) return '只有激活态图标';
     var alias = (FE.TOOLBAR_ICON_ALIAS || {})[id];
     if (alias && model.icons[alias] && model.icons[alias].icon) return '借用 ' + alias + ' 的图标';
-    return '无图标（显示文字）';
+    return FE.TOOLBAR_BUILTIN_SVG[id] && id !== 'rime_switches' ? '内置图标' : '文字按钮';
   }
 
   /* 一行 = 图标预览 + 名称 + id + 图标状态 + 上移/下移/移除 */
@@ -98,8 +113,8 @@
     var list = model[listKey];
     var bag = own(model.icons, id) ? model.icons[id] : {};
     var preview = h('span', { class: 'tb-icon-pair' });
-    function sample(active) {
-      var pick = FE.toolbarIconOf ? FE.toolbarIconOf(id, active) : null;
+    function sample(active, slot, label) {
+      var pick = FE.toolbarIconOf && id !== 'rime_switches' ? FE.toolbarIconOf(id, active, slot) : null;
       var image = h('span', { class: 'kb-icon-wrap icon-list-preview' });
       if (typeof FE.resolveThemeField === 'function' && typeof FE.colorToCss === 'function') {
         var bg = FE.resolveThemeField('candidateBackgroundColor', { includeBuiltin: true });
@@ -107,16 +122,20 @@
         if (bg && bg.value != null) image.style.backgroundColor = FE.colorToCss(bg.value);
         if (fg && fg.value != null) image.style.color = FE.colorToCss(fg.value);
       }
-      if (pick && pick.markup) image.innerHTML = pick.markup;
-      else image.textContent = '字';
+      if (pick && pick.markup) {
+        if (FE.iconTintable && FE.iconTintable(pick.markup)) image.classList.add('kb-icon-monochrome');
+        image.innerHTML = pick.markup;
+      } else image.textContent = '字';
       return h('span', { class: 'tb-icon-state' + (active ? ' tb-icon-active' : ''),
-        title: active ? '激活态图标样本' : '常态图标样本' }, image,
-        h('small', {}, active ? '激活' : '常态'));
+        title: (label || (active ? '激活' : '常态')) + '图标样本' }, image,
+        h('small', {}, label || (active ? '激活' : '常态')));
     }
     preview.appendChild(sample(false));
     var alias = (FE.TOOLBAR_ICON_ALIAS || {})[id];
     var aliasBag = alias && own(model.icons, alias) ? model.icons[alias] : null;
-    if (bag.activeIcon || (aliasBag && aliasBag.activeIcon)) preview.appendChild(sample(true));
+    if (FE.toolbarIsTextService(id)) {
+      ['采集', '处理', '结果'].forEach(function (label, index) { preview.appendChild(sample(true, FE.TOOLBAR_ICON_FIELDS[index + 1], label)); });
+    } else if (bag.activeIcon || (aliasBag && aliasBag.activeIcon)) preview.appendChild(sample(true));
     function move(delta) {
       var to = idx + delta;
       if (to < 0 || to >= list.length) return;
@@ -128,11 +147,24 @@
       list.splice(idx, 1);
       commit(model, '已从工具栏移除“' + labelOf(id, model) + '”');
     }
+    var pin;
+    if (listKey === 'main' && (idx === 0 || idx === list.length - 1 || model.pins[id])) {
+      pin = h('select', { class: 'mini-select', 'aria-label': labelOf(id, model) + '的固定位置', 'data-tb-pin': id },
+        h('option', { value: '' }, '不固定'));
+      if (idx === 0 || model.pins[id] === 'left') pin.appendChild(h('option', { value: 'left' }, '固定左侧'));
+      if (idx === list.length - 1 || model.pins[id] === 'right') pin.appendChild(h('option', { value: 'right' }, '固定右侧'));
+      pin.value = model.pins[id] || '';
+      pin.addEventListener('change', function () {
+        if (pin.value) model.pins[id] = pin.value; else delete model.pins[id];
+        commit(model, '已更新固定位置');
+      });
+    }
     return h('div', { class: 'tb-row', 'data-tb-id': id },
       preview,
       h('span', { class: 'tb-name' }, labelOf(id, model)),
       h('span', { class: 'tb-id' }, id),
       h('span', { class: 'tb-icons' }, iconStateText(id, model)),
+      pin,
       h('span', { class: 'tb-ops' },
         h('button', {
           type: 'button', class: 'mini-button',
@@ -150,7 +182,8 @@
           type: 'button', class: 'mini-button danger',
           title: '从这个组里移除',
           onclick: function (e) { e.stopPropagation(); remove(); }
-        }, '移除')));
+        }, '移除'),
+        h('button', { type:'button', class:'mini-button', onclick:function () { if (FE.openToolbarButton) FE.openToolbarButton(id, listKey); } }, '动作与图标')));
   }
 
   function renderList(hostId, model, listKey) {
@@ -198,7 +231,7 @@
     var cur = sel.value;
     FE.clearEl(sel);
     var used = Object.create(null);
-    model.main.concat(model.expanded).forEach(function (id) { used[id] = 1; });
+    model[targetGroup()].forEach(function (id) { used[id] = 1; });
     var avail = allIds(model).filter(function (id) { return !used[id]; });
     if (!avail.length) {
       sel.appendChild(h('option', { value: '' }, '（所有已知按钮都已加入）'));
@@ -233,7 +266,7 @@
     }
     FE.clearEl(host);
     host.appendChild(h('span', { class: 'dim' }, '激活态预览：'));
-    [['size', '尺寸菜单'], ['one_hand', '单手模式']].forEach(function (item) {
+    [['size', '尺寸菜单'], ['one_hand', '单手模式'], ['voice', '语音输入'], ['toggle_key_sound', '按键音'], ['toggle_key_vibration', '振动']].forEach(function (item) {
       var input = h('input', { type: 'checkbox', 'data-tb-active': item[0] });
       input.checked = !!(st().toolbarPreviewActive || {})[item[0]];
       input.addEventListener('change', function () {
@@ -244,6 +277,11 @@
       });
       host.appendChild(h('label', { class: 'check' }, input, item[1]));
     });
+    var phase = h('select', { class: 'mini-select', 'aria-label': '文本处理图标状态' });
+    FE.TOOLBAR_ICON_FIELDS.forEach(function (field, i) { phase.appendChild(h('option', { value: field }, ['待机', '采集', '处理中', '结果确认'][i])); });
+    phase.value = st().toolbarServiceSlot || 'icon';
+    phase.addEventListener('change', function () { st().toolbarServiceSlot = phase.value; if (FE.applyPreviewToolbar) FE.applyPreviewToolbar(); });
+    host.appendChild(h('label', { class: 'mini-label' }, '文本处理 ', phase));
     host.appendChild(h('small', { class: 'dim' }, '仅预览；分体状态跟随预览区的“分体”开关。'));
   }
 
@@ -251,11 +289,17 @@
     if (typeof document === 'undefined' || !$('tb-main')) return;
     var model = currentModel();
     renderSource();
+    if ($('tb-compat')) $('tb-compat').hidden = !FE.toolbarNeedsButtonConversion(source());
     renderPreviewStates();
     renderList('tb-main', model, 'main');
     renderList('tb-expanded', model, 'expanded');
     renderLabels(model);
     renderAddOptions(model);
+    if ($('tb-json')) {
+      var text = st().toolbarJsonDraft == null ? FE.exportToolbarText() : st().toolbarJsonDraft;
+      if ($('tb-json').value !== text) $('tb-json').value = text;
+      $('tb-json-discard').disabled = st().toolbarJsonDraft == null;
+    }
     var box = $('tb-preview');
     if (box) box.checked = st().previewToolbar !== false;
   };
@@ -265,22 +309,35 @@
     if (!FE.classifyFoxyFile || !FE.applyToolbarEntries) return { ok: false, message: '缺少导入链路' };
     var cls = FE.classifyFoxyFile(text, name || '');
     if (!cls || cls.kind !== 'toolbar') {
-      return { ok: false, message: '这不是工具栏文件：type 应为 foxy.toolbar，且要有 toolbars 列表' };
+      return { ok: false, message: (cls && cls.error) || '这不是 Foxy 工具栏文件，请检查 type 和 toolbars。' };
     }
-    return FE.applyToolbarEntries([{ name: name || '', text: text }]);
+    var previous = st().folderToolbar;
+    return FE.applyToolbarEntries([{ name: name || '', path: previous && previous.name === name ? previous.path : name, text: text }]);
   };
 
   FE.exportToolbarText = function () {
     var s = st();
     var model = currentModel();
-    var store = s.toolbarRaw ? JSON.parse(JSON.stringify(s.toolbarRaw)) : {
+    var store = s.toolbarRaw ? Object.assign({}, s.toolbarRaw) : {
       version: 1, fileName: null, main: [], expanded: [], labels: {}, icons: {}, extra: {}
     };
     store.main = model.main.slice();
     store.expanded = model.expanded.slice();
     store.labels = model.labels;
     store.icons = model.icons;
-    return JSON.stringify(FE.toolbarDocFromStore(store), null, 2);
+    var doc = FE.toolbarDocFromStore(store);
+    if (own(s.toolbarConfig, 'pins')) {
+      if (Object.keys(model.pins).length) doc.pins = model.pins;
+      else delete doc.pins;
+    }
+    return JSON.stringify(doc, null, 2);
+  };
+
+  FE.readToolbarJsonDraft = function () { return st().toolbarJsonDraft == null ? null : st().toolbarJsonDraft; };
+  FE.applyToolbarJson = function (text) {
+    var result = FE.importToolbarText(text, (st().folderToolbar || {}).name || 'toolbar.json');
+    setStatus(result.ok ? '已应用工具栏 JSON' : result.message, result.ok ? 'ok' : 'error');
+    return !!result.ok;
   };
 
   /* 回到内置顺序：只清工具栏模型，布局与主题不动（与「清除导入的图标」同一粒度）。 */
@@ -290,6 +347,7 @@
       s.toolbarConfig = null;
       s.toolbarLabels = null;
       s.toolbarRaw = null;
+      s.toolbarJsonDraft = null;
       s.toolbarIcons = {};
       s.folderToolbar = null;
       if (FE.resetToolbarPreviewState) FE.resetToolbarPreviewState();
@@ -301,6 +359,33 @@
   };
 
   if (typeof document === 'undefined' || !$('tb-import')) return;
+
+  if ($('tb-json')) {
+    $('tb-json').addEventListener('input', function () {
+      st().toolbarJsonDraft = this.value === FE.exportToolbarText() ? null : this.value;
+      $('tb-json-discard').disabled = st().toolbarJsonDraft == null;
+      if (FE.autosaveDraft) FE.autosaveDraft();
+    });
+    $('tb-json-apply').addEventListener('click', function () { FE.applyToolbarJson($('tb-json').value); });
+    $('tb-json-discard').addEventListener('click', function () {
+      st().toolbarJsonDraft = null;
+      FE.renderToolbarTab();
+      if (FE.autosaveDraft) FE.autosaveDraft();
+    });
+  }
+  if ($('pt-toolbar-view')) $('pt-toolbar-view').addEventListener('change', function () {
+    st().toolbarPreviewView = this.value;
+    if (FE.applyPreviewToolbar) FE.applyPreviewToolbar();
+  });
+  if ($('tb-add-group')) $('tb-add-group').addEventListener('change', function () { renderAddOptions(currentModel()); });
+  if ($('tb-create')) $('tb-create').addEventListener('click', function () { if (FE.openToolbarButton) FE.openToolbarButton(null, targetGroup()); });
+  if ($('tb-convert')) $('tb-convert').addEventListener('click', function () {
+    if (FE.readToolbarJsonDraft() != null) { setStatus('请先应用或放弃工具栏 JSON 草稿。', 'error'); return; }
+    try {
+      var doc = FE.nativeToolbarDocument(JSON.parse(FE.exportToolbarText()));
+      if (FE.applyToolbarJson(JSON.stringify(doc))) setStatus('已转换为 Foxy 按钮字典，可撤销。', 'ok');
+    } catch (error) { setStatus(error.message, 'error'); }
+  });
 
   var importBtn = $('tb-import'), importFile = $('tb-import-file');
   if (importBtn && importFile) {
@@ -363,11 +448,12 @@
       var id = sel && sel.value;
       if (!id) { setStatus('没有可加入的按钮了', ''); return; }
       var model = currentModel();
-      if (model.main.indexOf(id) >= 0 || model.expanded.indexOf(id) >= 0) {
+      var group = targetGroup();
+      if (model[group].indexOf(id) >= 0) {
         setStatus('“' + labelOf(id, model) + '”已经在工具栏里了', '');
         return;
       }
-      model.main.push(id);
+      model[group].push(id);
       commit(model, '已加入“' + labelOf(id, model) + '”');
     });
   }

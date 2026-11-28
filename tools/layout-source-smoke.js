@@ -1,0 +1,34 @@
+'use strict';
+const assert = require('node:assert/strict');
+
+require('./browser-harness').run(async ({ev, send, ready, sleep, errors}) => {
+  const check = async (expression, message) => { assert.ok(await ev(expression), message); console.log('✓ ' + message); };
+  await check(`FE.state.fileName==='default.json' && FE.state.profile.layouts.default.split && FE.state.popupProfile.schemas.default.q && document.querySelectorAll('#preview-kb .kb-key').length===33`, '首次打开使用 APK 的布局和弹出菜单');
+  await ev(`document.getElementById('ls-pad-side').value='8';document.getElementById('ls-pad-side').dispatchEvent(new Event('change'));document.getElementById('pt-split').click();`);
+  await check(`document.getElementById('ls-pad-side').value==='' && document.getElementById('ls-pad-side').placeholder==='继承 8'`, '分体表单不复制继承值');
+  await ev(`document.getElementById('ls-pad-side').value='0';document.getElementById('ls-pad-side').dispatchEvent(new Event('change'))`);
+  await check(`FE.state.profile.layouts.default.override.sidePaddingDp===8 && FE.state.profile.layouts.default.split.override.sidePaddingDp===0`, '分体边距只写 split.override 并保留显式零值');
+  await ev(`document.getElementById('ls-pad-side').value='';document.getElementById('ls-pad-side').dispatchEvent(new Event('change'));document.getElementById('pt-split').click();`);
+  await ev(`window.setControl=(id,value,event)=>{const el=document.getElementById(id);el.value=value;el.dispatchEvent(new Event(event,{bubbles:true}));};
+    FE.loadPopupProfileText(JSON.stringify({schemas:{default:{user:['私有候选']}}}),'我的候选.json');
+    setControl('popup-json','{ 未应用草稿','input');setControl('op-example','__builtin__','change');document.getElementById('op-load-example').click();`);
+  await check(`FE.state.fileName==='default.json' && FE.state.popupFileName==='我的候选.json' && FE.readPopupJsonDraft()==='{ 未应用草稿'`, '只切布局不覆盖弹出文件及其未应用草稿');
+  await check(`!FE.applyProfileText(FE.DEFAULT_POPUP_TEXT) && !FE.loadPopupProfileText(FE.DEFAULT_PROFILE_TEXT) && FE.state.popupProfile.schemas.default.user && FE.state.profile.layouts.default.split`, '类型错投不改变任一文档');
+  await ev(`setControl('popup-example','__builtin__','change');document.getElementById('popup-load-example').click();`);
+  await check(`FE.state.popupFileName==='default.json' && !!FE.state.popupProfile.schemas.default.q`, '可独立载回 APK 的弹出菜单');
+  await ev(`document.getElementById('top-undo').click()`);
+  await check(`FE.state.popupFileName==='我的候选.json' && FE.state.popupProfile.schemas.default.user[0]==='私有候选'`, '还原弹出示例可撤销到原文件及文件名');
+  await ev(`const row=key=>({sections:[{type:'rows',rows:[[{ref:'rime.'+key}]]}]});
+    FE.applyProfileText(JSON.stringify({layouts:{default:row('a'),sample:row('b'),'测试方案':row('c')}}));
+    setControl('pt-status-text','测试方案','input');`);
+  await check(`FE.state.compiled.resolvedName==='测试方案' && document.querySelector('#preview-kb .kb-label').textContent==='c'`, '方案名称匹配实际渲染');
+  await ev(`setControl('pt-schema-id','sample','input');document.getElementById('pt-split').click();`);
+  await check(`FE.state.compiled.resolvedName==='sample' && !FE.state.compiled.split && document.querySelector('#preview-kb .kb-label').textContent==='b'`, '方案 ID 胜过名称，缺少 split 仍显示正确的常规键面');
+  await ev(`document.querySelector('#preview-kb .kb-key').click();`);
+  await check(`FE.state.editSession.target.layoutName==='sample' && !FE.state.editSession.target.split && FE.state.editSession.original.ref==='rime.b'`, '点击回退键时编辑真实片段而非当前请求或空 split');
+  await check(`FE.state.layoutName==='default' && FE.state.splitMode && document.getElementById('pt-split').checked`, '检查实际按键不改变预览所选方案入口或分体请求');
+  await ev(`FE.autosaveDraft();`);
+  await send('Page.reload'); await sleep(500); await ready();
+  await check(`document.getElementById('pt-schema-id').value==='sample' && document.getElementById('pt-status-text').value==='测试方案' && FE.state.popupProfile.schemas.default.user[0]==='私有候选'`, '刷新保留用户文档、方案 ID 与名称，不重新安装内置文件');
+  assert.deepEqual(errors, []);
+}).catch(error => { console.error(error); process.exitCode = 1; });

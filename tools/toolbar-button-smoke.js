@@ -1,0 +1,27 @@
+'use strict';
+const assert = require('node:assert/strict');
+require('./browser-harness').run(async ({ev,errors}) => {
+  const check = async (expression, message) => { assert.ok(await ev(expression),message); console.log('✓ ' + message); };
+  await ev(`FE.activateTab('tab-toolbar');window.fixture={type:'foxy.toolbar',toolbars:{main:['user'],expanded:[]},buttons:{user:{id:'user',label:'保真',extra:{a:1},click:{type:'future',foo:true},icon:' svg:<svg/> '}}};
+    FE.importToolbarText(JSON.stringify(fixture),'原件.json');window.before=FE.state.history.length;window.buttonDoc=()=>JSON.parse(FE.exportToolbarText());
+    window.editor=FE.openToolbarButton('user','main');window.field=label=>editor.body.querySelector('[aria-label="'+label+'"]');window.save=()=>editor.toolbar.querySelector('.primary').click();`);
+  await check(`field('显示名称').value==='保真' && JSON.parse(field('点按 JSON').value).foo`, '表单读取真实 click 字段与未知动作');
+  await ev(`field('显示名称').value='改名';const sel=field('长按模板');sel.value=Array.from(sel.options).find(option=>option.textContent==='插件：LLM 助手').value;sel.dispatchEvent(new Event('change'));field('处理图标').value='svg:<svg viewBox="0 0 24 24"/>';field('结果确认图标').value='<svg/>';save()`);
+  await check(`!editor.el.open && FE.state.history.length===before+1 && buttonDoc().buttons.user.label==='改名' && buttonDoc().buttons.user.longPress.action==='js.llm_assistant' && !('command' in buttonDoc().buttons.user.longPress)`, '模板生成原生 action，并在应用时只产生一次历史');
+  await check(`buttonDoc().buttons.user.extra.a===1 && buttonDoc().buttons.user.click.foo && buttonDoc().buttons.user.icon===' svg:<svg/> ' && buttonDoc().buttons.user.resultIcon==='<svg/>' && buttonDoc().buttons.user.processingIcon.includes('24')`, '编辑状态图标保留其他图标原文和未知字段');
+  await ev(`document.getElementById('top-undo').click()`);
+  await check(`JSON.stringify(buttonDoc())===JSON.stringify(fixture)`, '整次修改可撤销');
+  await ev(`document.getElementById('tb-add-group').value='expanded';document.getElementById('tb-create').click();window.editor={el:document.querySelector('dialog[open]')};editor.body=editor.el.querySelector('.dialog-body');editor.toolbar=editor.el.querySelector('.dialog-toolbar');field('按钮 ID').value='mine';field('点按 JSON').value='{';save()`);
+  await check(`editor.el.open && !buttonDoc().buttons.mine && editor.body.querySelector('[role=alert]').textContent.length>0`, '无效动作 JSON 不提交且留在对话框');
+  await ev(`field('点按 JSON').value='{"type":"app","command":"clipboard"}';save();`);
+  await check(`editor.el.open && editor.body.textContent.includes('不使用 command')`, '防止误用布局 command');
+  await ev(`field('点按 JSON').value='{"type":"app","action":"paste"}';editor.body.querySelector('button').click();field('整条按钮 JSON').value='{"click":{"type":"future","property":"ok"},"extra":3}';save()`);
+  await check(`buttonDoc().buttons.mine.extra===3 && buttonDoc().toolbars.expanded.includes('mine') && !buttonDoc().toolbars.main.includes('mine')`, '高级 JSON 可新建未建模动作，按钮只加入选定分组');
+  await ev(`window.editor=FE.openToolbarButton('mine','expanded');field('按钮文字').value='应放弃';editor.requestClose();`);
+  await check(`editor.el.open && document.querySelector('.ui-dialog-ok') && !buttonDoc().buttons.mine.text`, '取消有改动的按钮需要确认，未提前修改文档');
+  await ev(`document.querySelector('.ui-dialog-ok').click()`);
+  await check(`!editor.el.open && !buttonDoc().buttons.mine.text`, '确认放弃后按钮保持原样');
+  await ev(`const json=document.getElementById('tb-json');json.value='{未应用';json.dispatchEvent(new Event('input'));document.getElementById('tb-create').click()`);
+  await check(`FE.readToolbarJsonDraft()==='{未应用' && document.querySelector('dialog[open]').textContent.includes('请先应用或放弃')`, '工具栏全文草稿阻止新建按钮且原文不丢');
+  assert.deepEqual(errors,[]);
+}).catch(error=>{console.error(error);process.exitCode=1;});

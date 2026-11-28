@@ -62,7 +62,7 @@ function install(doc) {
   FE.state.toolbarIcons = Object.create(null);
   Object.keys(store.icons).forEach(id => {
     FE.state.toolbarIcons[id] = {};
-    ['icon', 'activeIcon'].forEach(field => {
+    FE.TOOLBAR_ICON_FIELDS.forEach(field => {
       const markup = FE.iconMarkupFromPayload(store.icons[id][field]);
       if (markup) FE.state.toolbarIcons[id][field] = markup;
     });
@@ -143,12 +143,12 @@ check('同 id 重复项按实际行移动，名称表只显示一个输入框', 
   $('tb-main').querySelectorAll('.tb-row')[1].querySelectorAll('button')[1].click();
   assert.deepStrictEqual(FE.state.toolbarConfig.main, ['a', 'b', 'a']);
 });
-check('只有合法三个模式能激活，expanded 不会自动激活', () => {
+check('尺寸、单手、分体与语音可预览激活，展开本身不会激活', () => {
   install(source); FE.state.splitMode = false;
   assert.deepStrictEqual(Object.keys(FE.toolbarActiveSet()), []);
   FE.state.toolbarPreviewActive = { size: true, one_hand: true, schema: true, voice: true };
-  FE.state.splitMode = true; FE.renderPreviewOnly();
-  assert.deepStrictEqual(Object.keys(FE.toolbarActiveSet()).sort(), ['one_hand', 'size', 'split_keyboard']);
+  FE.state.splitMode = true; FE.state.toolbarPreviewView = 'overview'; FE.renderPreviewOnly();
+  assert.deepStrictEqual(Object.keys(FE.toolbarActiveSet()).sort(), ['one_hand', 'size', 'split_keyboard', 'voice']);
   const el = $('preview-toolbar').querySelectorAll('.kbt-chip').find(chip => chip.getAttribute('data-toolbar-btn') === 'size');
   assert.strictEqual(el.getAttribute('data-toolbar-active'), 'true');
   assert(el.classList.contains('is-active'));
@@ -201,5 +201,24 @@ check('自定义原型同名 id 不被忽略或污染模型', () => {
   store.labels.__proto__ = '新原型';
   const expected = clone(doc); expected.buttons.__proto__.label = '新原型';
   assert.deepStrictEqual(FE.toolbarDocFromStore(store), expected);
+});
+check('主栏保留顺序和重复项，空组只在绘制时回落；容器按钮在触发项原位展开', () => {
+  const doc = {buttons:{clip:{}}, containers:{tools:{trigger:'settings',contents:['clip','bogus','size']}}};
+  const cfg = {main:['schema','tools','schema','missing'],expanded:[]};
+  const scene = view => FE.toolbarScene(cfg, doc, view);
+  assert.deepStrictEqual(scene('main').slots.map(item => item.displayId), ['schema','settings','schema']);
+  assert.deepStrictEqual(scene('container:tools').slots.map(item => item.id), ['schema','clip','size','schema']);
+  doc.pins = {tools:'right'};
+  assert.strictEqual(scene('container:tools').slots[1].pin, 'right');
+  doc.containers.tools.popup = true;
+  assert.deepStrictEqual(scene('container:tools').popup, ['clip','size']);
+  assert.deepStrictEqual(FE.toolbarScene({main:[],expanded:[]}, {}, 'main').slots.map(item=>item.id), FE.TOOLBAR_DEFAULT.main);
+});
+check('旧式工具栏可显式转换，重名 ID 会中止且不改原件', () => {
+  const legacy = {toolbars:{main:['a']},buttons:[{id:'a',extra:true}]};
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(FE.nativeToolbarDocument(legacy))).buttons, {a:{id:'a',extra:true}});
+  assert(Array.isArray(legacy.buttons));
+  assert.throws(() => FE.nativeToolbarDocument({buttons:[{id:'a'},{id:'a'}]}));
+  assert.throws(() => FE.nativeToolbarDocument({buttons:[{}]}));
 });
 console.log(checks + ' toolbar checks passed');

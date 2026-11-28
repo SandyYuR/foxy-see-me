@@ -15,7 +15,7 @@ function compiledKey(profile,key) {
   return FE.compileSections([{type:'rows',rows:[[key]]}],state.status,FE.scopeFrom(profile)).sections[0].rows[0].keys[0];
 }
 function context() {
-  var compiled=FE.compileLayout(state.profile,state.layoutName,{status:state.status,split:state.splitMode});
+  var compiled=FE.compileLayout(state.profile,state.layoutName,{status:state.status,split:state.splitMode,validation:state.validation});
   return {revision:state.documentRevision,file:state.fileName,layout:state.layoutName,resolved:compiled.resolvedName,
     split:state.splitMode,landscape:state.landscapeMode,tab:state.activeTab};
 }

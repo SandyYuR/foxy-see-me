@@ -32,58 +32,59 @@ for (i = 0; i <= 9; i++) {
 
 /* ---- Shift 后标点（rime.exclam 等） ---- */
 var SHIFTED_PUNCT = {
-  exclam: '!', at: '@', numbersign: '#', dollar: '$', percent: '%', asciicircum: '^',
-  ampersand: '&', asterisk: '*', parenleft: '(', parenright: ')', quotedbl: '"',
-  underscore: '_', plus: '+', less: '<', greater: '>', braceleft: '{', braceright: '}',
-  bar: '|', asciitilde: '~', colon: ':', question: '?',
-  ApostropheShift: '"', Question: '?'
+  exclam: ['!', 'DIGIT_1'], at: ['@', 'DIGIT_2'], numbersign: ['#', 'DIGIT_3'], dollar: ['$', 'DIGIT_4'],
+  percent: ['%', 'DIGIT_5'], asciicircum: ['^', 'DIGIT_6'], ampersand: ['&', 'DIGIT_7'], asterisk: ['*', 'DIGIT_8'],
+  parenleft: ['(', 'DIGIT_9'], parenright: [')', 'DIGIT_0'], quotedbl: ['"', 'APOSTROPHE'],
+  underscore: ['_', 'MINUS'], plus: ['+', 'EQUAL'], less: ['<', 'COMMA'], greater: ['>', 'PERIOD'],
+  braceleft: ['{', 'LEFT_BRACKET'], braceright: ['}', 'RIGHT_BRACKET'], bar: ['|', 'BACKSLASH'],
+  asciitilde: ['~', 'GRAVE'], colon: [':', 'SEMICOLON'], question: ['?', 'SLASH'],
+  ApostropheShift: ['"', 'APOSTROPHE'], Question: ['?', 'SLASH']
 };
 for (name in SHIFTED_PUNCT) {
-  def('rime.' + name, { label: SHIFTED_PUNCT[name], tap: { __builtin: 'rime.' + name } }, '标点');
+  def('rime.' + name, { label: SHIFTED_PUNCT[name][0], tap: { type: 'key', key: SHIFTED_PUNCT[name][1], meta: ['SHIFT'] } }, '标点');
 }
 
 /* ---- 直接标点 ---- */
 var DIRECT_PUNCT = {
-  space: [' ', 'SPACE'], semicolon: [';', 'SEMICOLON'], comma: [',', 'COMMA'],
+  space: ['space', 'SPACE'], semicolon: [';', 'SEMICOLON'], comma: [',', 'COMMA'],
   period: ['.', 'PERIOD'], minus: ['-', 'MINUS'], equal: ['=', 'EQUAL'],
-  grave: ['`', 'GRAVE'], quoteleft: ['‘', null], slash: ['/', 'SLASH'],
-  apostrophe: ["'", 'APOSTROPHE'], quoteright: ['’', null], backslash: ['\\', 'BACKSLASH'],
+  grave: ['`', 'GRAVE'], quoteleft: ['`', 'GRAVE'], slash: ['/', 'SLASH'],
+  apostrophe: ["'", 'APOSTROPHE'], quoteright: ["'", 'APOSTROPHE'], backslash: ['\\', 'BACKSLASH'],
   bracketleft: ['[', 'LEFT_BRACKET'], bracketright: [']', 'RIGHT_BRACKET']
 };
 for (name in DIRECT_PUNCT) {
   var pl = DIRECT_PUNCT[name][0], code = DIRECT_PUNCT[name][1];
   def('rime.' + name, {
     label: pl,
-    tap: code ? { type: 'key', key: code } : { __builtin: 'rime.' + name }
+    tap: { type: 'key', key: code }
   }, '标点');
 }
 
 /* ---- 导航 / 编辑 / 功能 / 修饰键（具备公开 KeyCode 名称） ---- */
 var NAMED = {
-  BackSpace: ['⌫', 'BACKSPACE'], Return: ['⏎', 'ENTER'], Tab: ['Tab', 'TAB'],
-  Escape: ['Esc', 'ESCAPE'], Linefeed: ['LF', 'LINEFEED'], Clear: ['Clear', 'CLEAR'],
-  Pause: ['Pause', 'PAUSE'], Scroll_Lock: ['ScrLk', 'SCROLL_LOCK'], Sys_Req: ['SysRq', 'SYS_REQ'],
-  Home: ['Home', 'HOME'], End: ['End', 'END'], Page_Up: ['PgUp', 'PAGE_UP'], Prior: ['PgUp', 'PAGE_UP'],
-  Page_Down: ['PgDn', 'PAGE_DOWN'], Next: ['PgDn', 'PAGE_DOWN'], Begin: ['Begin', 'BEGIN'],
-  Insert: ['Ins', 'INSERT'], Delete: ['Del', 'DELETE'],
-  Up: ['↑', 'UP'], Down: ['↓', 'DOWN'], Left: ['←', 'LEFT'], Right: ['→', 'RIGHT'],
-  Select: ['Sel', 'SELECT'], Print: ['Print', 'PRINT'], Execute: ['Exec', 'EXECUTE'],
+  BackSpace: ['⌫', 'BACKSPACE'], Return: ['Enter', 'ENTER'], Tab: ['Tab', 'TAB'],
+  Escape: ['Esc', 'ESCAPE'], Linefeed: ['Linefeed', 'LINEFEED'], Clear: ['Clear', 'CLEAR'],
+  Pause: ['Pause', 'PAUSE'], Scroll_Lock: ['Scroll Lock', 'SCROLL_LOCK'], Sys_Req: ['Sys Req', 'SYS_REQ'],
+  Home: ['Home', 'HOME'], End: ['End', 'END'], Page_Up: ['Page Up', 'PAGE_UP'], Prior: ['Prior', 'PAGE_UP'],
+  Page_Down: ['Page Down', 'PAGE_DOWN'], Next: ['Next', 'PAGE_DOWN'], Begin: ['Begin', 'BEGIN'],
+  Insert: ['Insert', 'INSERT'], Delete: ['Delete', 'DELETE'],
+  Up: ['Up', 'UP'], Down: ['Down', 'DOWN'], Left: ['Left', 'LEFT'], Right: ['Right', 'RIGHT'],
+  Select: ['Select', 'SELECT'], Print: ['Print', 'PRINT'], Execute: ['Execute', 'EXECUTE'],
   Undo: ['Undo', 'UNDO'], Redo: ['Redo', 'REDO'], Menu: ['Menu', 'MENU'], Find: ['Find', 'FIND'],
   Cancel: ['Cancel', 'CANCEL'], Help: ['Help', 'HELP'], Break: ['Break', 'BREAK'],
-  Num_Lock: ['NumLk', 'NUM_LOCK'],
+  Num_Lock: ['Num Lock', 'NUM_LOCK'],
   Shift_L: ['Shift', 'SHIFT_LEFT'], Shift_R: ['Shift', 'SHIFT_RIGHT'],
   Control_L: ['Ctrl', 'CONTROL_LEFT'], Control_R: ['Ctrl', 'CONTROL_RIGHT'],
   Alt_L: ['Alt', 'ALT_LEFT'], Alt_R: ['Alt', 'ALT_RIGHT'],
   Meta_L: ['Meta', 'META_LEFT'], Meta_R: ['Meta', 'META_RIGHT'],
-  Caps_Lock: ['Caps', 'CAPS_LOCK']
+  Caps_Lock: ['Caps Lock', 'CAPS_LOCK']
 };
 for (name in NAMED) {
   def('rime.' + name, { label: NAMED[name][0], tap: { type: 'key', key: NAMED[name][1] } }, '编辑与导航');
 }
 
-/* ---- F1 ... F12（无公开 KeyCode 名称，标记为内置动作） ---- */
 for (i = 1; i <= 12; i++) {
-  def('rime.F' + i, { label: 'F' + i, tap: { __builtin: 'rime.F' + i } }, '功能键');
+  def('rime.F' + i, { label: 'F' + i, tap: { type: 'key', key: 'F' + i } }, '功能键');
 }
 
 /* ---- 小键盘 ---- */
@@ -94,15 +95,15 @@ for (name in KP_DIGIT) {
 var KP_MISC = {
   KP_Decimal: ['.', 'KP_DECIMAL'], KP_Add: ['+', 'KP_ADD'], KP_Subtract: ['-', 'KP_SUBTRACT'],
   KP_Multiply: ['*', 'KP_MULTIPLY'], KP_Divide: ['/', 'KP_DIVIDE'], KP_Equal: ['=', 'KP_EQUAL'],
-  KP_Enter: ['Enter', 'KP_ENTER'], KP_Space: [' ', 'KP_SPACE'], KP_Tab: ['Tab', 'KP_TAB'],
+  KP_Enter: ['Enter', 'KP_ENTER'], KP_Space: ['space', 'KP_SPACE'], KP_Tab: ['Tab', 'KP_TAB'],
   KP_Separator: [',', 'KP_SEPARATOR'],
-  KP_F1: ['KF1', 'KP_F1'], KP_F2: ['KF2', 'KP_F2'], KP_F3: ['KF3', 'KP_F3'], KP_F4: ['KF4', 'KP_F4'],
-  KP_Home: ['Home', 'KP_HOME'], KP_Left: ['←', 'KP_LEFT'], KP_Up: ['↑', 'KP_UP'],
-  KP_Right: ['→', 'KP_RIGHT'], KP_Down: ['↓', 'KP_DOWN'],
-  KP_Page_Up: ['PgUp', 'KP_PAGE_UP'], KP_Prior: ['PgUp', 'KP_PAGE_UP'],
-  KP_Page_Down: ['PgDn', 'KP_PAGE_DOWN'], KP_Next: ['PgDn', 'KP_PAGE_DOWN'],
+  KP_F1: ['F1', 'KP_F1'], KP_F2: ['F2', 'KP_F2'], KP_F3: ['F3', 'KP_F3'], KP_F4: ['F4', 'KP_F4'],
+  KP_Home: ['Home', 'KP_HOME'], KP_Left: ['Left', 'KP_LEFT'], KP_Up: ['Up', 'KP_UP'],
+  KP_Right: ['Right', 'KP_RIGHT'], KP_Down: ['Down', 'KP_DOWN'],
+  KP_Page_Up: ['Page Up', 'KP_PAGE_UP'], KP_Prior: ['Prior', 'KP_PAGE_UP'],
+  KP_Page_Down: ['Page Down', 'KP_PAGE_DOWN'], KP_Next: ['Next', 'KP_PAGE_DOWN'],
   KP_End: ['End', 'KP_END'], KP_Begin: ['Begin', 'KP_BEGIN'],
-  KP_Insert: ['Ins', 'KP_INSERT'], KP_Delete: ['Del', 'KP_DELETE']
+  KP_Insert: ['Insert', 'KP_INSERT'], KP_Delete: ['Delete', 'KP_DELETE']
 };
 for (name in KP_MISC) {
   def('rime.' + name, { label: KP_MISC[name][0], tap: { type: 'key', key: KP_MISC[name][1] } }, '小键盘');
@@ -110,25 +111,24 @@ for (name in KP_MISC) {
 
 /* ---- foxy.* 内置能力键 ---- */
 def('foxy.Shift', {
-  label: '⇧', icon: 'shift', modifier: 'SHIFT',
-  tap: { type: 'modifier', modifier: 'SHIFT', state: 'ONESHOT' }
+  label: '⇧', modifier: 'SHIFT', tap: { actions: [] }
 }, 'Foxy 功能');
 def('foxy.LayoutNumpad', {
-  label: '123',
+  label: '123', keyType: 'FUNCTION',
   tap: { type: 'switch_layout', layout: 'numpad' }
 }, 'Foxy 功能');
 def('foxy.LayoutDefault', {
-  label: 'ABC',
+  label: 'ABC', keyType: 'FUNCTION',
   tap: { type: 'switch_layout', layout: 'default' }
 }, 'Foxy 功能');
-def('foxy.SelectAll', { label: 'Sel', tap: { type: 'app', command: 'select_all' } }, 'Foxy 功能');
-def('foxy.Undo', { label: 'Undo', tap: { type: 'app', command: 'undo' } }, 'Foxy 功能');
-def('foxy.Redo', { label: 'Redo', tap: { type: 'app', command: 'redo' } }, 'Foxy 功能');
+def('foxy.SelectAll', { label: 'Sel', keyType: 'FUNCTION', tap: { type: 'app', command: 'select_all' } }, 'Foxy 功能');
+def('foxy.Undo', { label: 'Undo', keyType: 'FUNCTION', tap: { type: 'app', command: 'undo' } }, 'Foxy 功能');
+def('foxy.Redo', { label: 'Redo', keyType: 'FUNCTION', tap: { type: 'app', command: 'redo' } }, 'Foxy 功能');
 def('foxy.Cut', { label: 'Cut', tap: { type: 'app', command: 'cut' } }, 'Foxy 功能');
 def('foxy.Copy', { label: 'Copy', tap: { type: 'app', command: 'copy' } }, 'Foxy 功能');
 def('foxy.Paste', { label: 'Paste', tap: { type: 'app', command: 'paste' } }, 'Foxy 功能');
 def('foxy.KP_Enter', { label: 'Enter', keyType: 'ACTION', icon: 'enter', tap: { type: 'key', key: 'KP_ENTER' } }, 'Foxy 功能');
-def('foxy.Spacer', { label: '', spacer: true, tap: { __builtin: 'foxy.Spacer' } }, 'Foxy 功能');
+def('foxy.Spacer', { label: '', spacer: true, tap: { actions: [] } }, 'Foxy 功能');
 
 FE.BUILTIN_KEYS = B;
 
@@ -238,14 +238,15 @@ FE.APP_COMMANDS = [
   ['data_directory_list', '数据目录选择'], ['data_dir_list', '数据目录选择（别名）'],
   ['deploy', '重新部署'], ['deploy_rime', '重新部署（别名）'],
   ['sync', '同步 Rime 用户数据'], ['sync_rime', '同步 Rime 用户数据（别名）'],
-  ['clipboard', '剪贴板'],
+  ['clipboard', '剪贴板'], ['clipboard_category', '打开剪贴板分类'], ['tokenize_clipboard', '当前剪贴板分词'],
+  ['toggle_key_sound', '切换按键音'], ['toggle_key_vibration', '切换按键振动'],
   ['keyboard_layout', '布局面板'], ['layout_profile', '布局 profile 切换'], ['layout_picker', '布局选择器'],
   ['theme', '主题'], ['theme_list', '主题列表'],
   ['voice', '语音'], ['voice_toggle', '语音切换'], ['voice_engine', '语音引擎'], ['voice_engine_list', '语音引擎列表'],
   ['ime_picker', '系统输入法选择'],
   ['floating_keyboard', '浮动键盘'], ['floating', '浮动键盘（别名）'],
   ['one_handed', '单手键盘'], ['one_handed_keyboard', '单手键盘（别名）'],
-  ['split', '分体键盘布局'], ['split_keyboard', '分体键盘布局（别名）'],
+  ['split_keyboard', '分体键盘布局'], ['split', '分体键盘布局（别名）'],
   ['keyboard_adjust_start', '开始键盘高度调整'], ['keyboard_adjust_end', '结束键盘高度调整'],
   ['split_adjust_start', '分体键盘调整'], ['candidate_previous', '候选上一页'], ['candidate_next', '候选下一页'],
   ['select_schema', '选择方案（需参数）'], ['select_switch_option', '选择开关项（需参数）'],
@@ -264,6 +265,24 @@ FE.APP_COMMANDS = [
   ['delete_selection', '删除编辑器选区']
 ];
 
+FE.APP_ARGUMENT_CHOICES = {
+  settings: ['ROOT', 'RIME', 'KEYBOARD', 'DICTIONARY', 'APPEARANCE', 'CLIPBOARD', 'LAYOUT', 'TOOLBAR', 'PLUGINS', 'STATISTICS', 'LOGS'],
+  clipboard_category: ['ALL', 'PINNED', 'IMAGES', 'FILES', 'LOCAL', 'REMOTE'],
+  editor_select_step: ['left', 'right', 'up', 'down'], expand_switches: ['true', 'false']
+};
+FE.APP_ARGUMENT_HINTS = {
+  settings: '设置页；留空或未识别时打开设置首页。', clipboard_category: '分类；留空或未识别时打开全部。',
+  editor_select_step: '选区移动方向：left、right、up 或 down。', select_schema: '要切换到的 Rime 方案 ID。',
+  select_switch_option: '格式为 开关名=选项，例如 ascii_mode=on。', toggle_switch: '要切换的 Rime 选项名。',
+  toggle_toolbar_container: '要切换的工具栏分组 ID。', expand_toolbar: '工具栏分组 ID；留空展开全部。',
+  expand_switches: 'true 或 false；默认为 true。'
+};
+FE.SOUND_EFFECTS = { STANDARD: '普通', SPACEBAR: '空格', DELETE: '删除', RETURN: '回车' };
+FE.soundEffectName = function (value) {
+  var name = typeof value === 'string' ? value.toUpperCase() : '';
+  return Object.prototype.hasOwnProperty.call(FE.SOUND_EFFECTS, name) ? name : null;
+};
+
 /* 支持的 keyType / 图标 / 修饰键取值 */
 FE.KEY_TYPES = ['LETTER', 'FUNCTION', 'ACTION'];
 /* **内置**图标名（带内置 SVG 渲染）。icon 取值不限于此：
@@ -274,7 +293,7 @@ FE.KEY_TYPES = ['LETTER', 'FUNCTION', 'ACTION'];
 FE.ICONS = ['backspace', 'shift', 'enter', 'return'];
 /* 自定义图标名的新增/重命名校验用：不能是内置名、不能为空 */
 FE.isBuiltinIcon = function (name) {
-  return FE.ICONS.indexOf(String(name == null ? '' : name)) >= 0;
+  return FE.ICONS.indexOf(String(name == null ? '' : name).trim().toLowerCase()) >= 0;
 };
 /* icons 映射里的自定义图标名（按名字排序，供下拉/列表稳定输出） */
 FE.iconNames = function (scope) {
@@ -297,7 +316,13 @@ FE.isInlineIcon = function (value) {
  * 而不是判成非法图标。 */
 FE.isBareIconMarkup = function (value) {
   var s = String(value == null ? '' : value).trim().toLowerCase();
-  return s.indexOf('<svg') === 0 || s.indexOf('<?xml') === 0;
+  return s.indexOf('<svg') === 0 || s.indexOf('<?xml') === 0 || FE.isAndroidIconMarkup(s);
+};
+FE.iconXmlBody = function (value) {
+  return String(value == null ? '' : value).trim().replace(/^(svg:|xml:)\s*/i, '').replace(/^(?:(?:<\?xml\s[^?]*\?>|<!--[\s\S]*?-->)\s*)+/i, '');
+};
+FE.isAndroidIconMarkup = function (value) {
+  return /^<(?:vector|animated-vector|selector|shape|layer-list|inset|ripple|bitmap|scale|rotate|level-list|animation-list)(?=[\s/>])/.test(FE.iconXmlBody(value));
 };
 /* 修饰键枚举（SKILL.md「modifier actions」）：SHIFT / CTRL / ALT / META，运行时大小写不敏感。
  * 它同时是 key/override/variants 的 modifier 字段与 modifier 动作的唯一取值来源。 */
@@ -369,6 +394,6 @@ FE.ALWAYS_ON_OPTIONS = ['full_shape', 'simplification', 'traditional', 'ascii_pu
 
 /* 键字段清单（放置/定义均可使用的补丁字段） */
 FE.KEY_FIELD_NAMES = ['label', 'shiftedLabel', 'weight', 'height', 'modifier', 'modifierStates', 'keyType', 'id',
-  'statusLabel', 'textSize', 'hintTextSize', 'icon', 'colors',
+  'statusLabel', 'textSize', 'hintTextSize', 'icon', 'colors', 'soundEffect',
   'tap', 'doubleTap', 'swipe', 'longPress', 'hold', 'drag', 'variants'];
 })();

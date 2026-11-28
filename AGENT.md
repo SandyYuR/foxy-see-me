@@ -6,7 +6,7 @@
 
 - 这是 Foxy 的纯前端、零构建、零运行时依赖编辑器；`index.html` 必须可以直接用 `file://` 打开。
 - 格式规则以 `skills/SKILL.md` 和 `skills/*.schema.json` 为准，不要凭 UI 直觉修改 Foxy 语义。
-- 当前 App 对齐版本是 `0.0.1-20f1709`。已核实的符号类型、文字缩放、原生编辑命令与主题字段差异见 [对齐记录](docs/app-alignment-20f1709.md)；这些新版差异以源码记录为准，不改写上游 Schema。
+- 当前 App 对齐版本是 `0.0.1-bdb2285`。见[源码与验收记录](docs/app-alignment-bdb2285.md)和[键区几何](docs/keyboard-preview-bdb2285.md)。新版差异以实际解析和绘制代码为准，不改写上游 Schema。
 - 不要把本工具扩展成 Foxy App 的全局设置页。主题文件可以编辑，但全局主题选择、跟随系统等设置不在范围内。
 - 不要用 f5a-see-me 的数据格式替换 Foxy 格式；只借鉴交互方式。
 - 宽松 JSON 导入是当前能力：检查、修复并提示；导出保持严格 JSON。
@@ -37,7 +37,7 @@ node test/test-core.js
 node test/test-ui.js
 ```
 
-当前基线是 core 964、UI 1709，两个套件都必须 0 失败。工作区重构将旧弹窗展示断言改为面板断言，移除了候选嵌入立即提交的旧断言；`node test/test-workspace.js` 共 40 项事务回归。Foxy 数据契约门禁：
+两个套件都必须 0 失败；另跑 `node test/test-workspace.js` 检查编辑事务。Foxy 数据契约门禁：
 
 ```bash
 node test/conformance-adapter.js   # conformance v1 共 46 项检查，必须全过
@@ -57,6 +57,13 @@ node tools/batch-editor-smoke.js # 33 项：多选、部分粘贴预览/取消/�
 node tools/app-alignment-smoke.js # 新版符号类型、单行缩字与响应式尺寸、背景参数、原生命令、导出和刷新恢复
 node tools/editor-review-smoke.js # 54 项：符号撤销、分类型 JSON 草稿和旧缓存、异步导入、文字空白、连续参数编辑及手机文字草稿
 node tools/theme-package-smoke.js # 77 项：水彩/蓝狐狸实包配对切换、工具栏保真/下载/撤销/刷新、功能键 SVG 完整入 icons 与布局下载重载、真正缺图时文本回落；可传包目录路径
+node tools/layout-source-smoke.js
+node tools/native-preview-smoke.js
+node tools/action-navigation-smoke.js
+node tools/toolbar-button-smoke.js
+node tools/workbench-alignment-smoke.js
+node tools/toolbar-icon-tint-smoke.js
+node tools/symbol-default-smoke.js
 ```
 
 按改动范围追加：
@@ -71,7 +78,7 @@ node tools/build-examples.js     # 改过 examples/ 或示例打包映射
 
 批量操作逻辑回归：`node test/test-batch.js` 共 49 项，覆盖继承字段替换、引用保留、行/网格/分体、整批撤销、过期计划与整行复制约束。
 
-主题套件回归：`node test/test-package-import.js` 419 项（资源隔离、共享定义、功能键 SVG 绑定与往返、缺图警告）、`node test/test-toolbar.js` 15 项（工具栏保真与编辑事务）、`node test/test-font-import.js` 8 项（字体异步覆盖与失败恢复）。
+主题套件回归：`node test/test-package-import.js`、`node test/test-toolbar.js`、`node test/test-toolbar-buttons.js`、`node test/test-font-import.js`；布局动作、Vector 与按键音效另跑 `node test/test-app-actions.js`。
 
 ## 4. 数据与架构不变量
 
@@ -86,7 +93,7 @@ node tools/build-examples.js     # 改过 examples/ 或示例打包映射
 - 按键表单位于 `key-editor.js`，手势表单位于 `gesture-editor.js`，编辑会话位于 `edit-session.js`，面板与缓存位于 `workspace.js`。`key-dialog.js` 保留通用窗口、动作编辑器、选择器与状态变体。`workspace.js` 必须在各可选编辑模块之后加载。
 - 顶栏的绿色草稿提示与副标题同一行右侧；布局、popup、主题、工具栏、符号的导入/导出保留各自模块入口，不提升布局文件为全局入口。
 - 未应用会话不进入正式文档；取消不能遗留子控件的立即提交。候选在独立 popup 页编辑。自动保存同时保留未应用文本，恢复期间禁止初始化写入覆盖旧缓存；缓存恢复不等于应用。
-- 属性窗默认显示，桌面未选键时内部各分栏收起且禁用；关闭状态与选择状态独立。预览键打开右侧面板，下方行区段/网格键打开大对话框。手机空面板随页面排列且隐藏禁用分栏，功能页导航在预览上方；选键才用底部浮层，并在滚动表单之外保留当前键草稿预览。
+- 属性窗默认显示，桌面未选键时内部各分栏收起且禁用；关闭状态与选择状态独立。预览键打开右侧面板，下方行区段/网格键打开大对话框。七个功能标签在桌面与手机上都紧邻预览下缘，等距、不分组；窄屏横滑。手机空面板在标签后随页面排列且隐藏禁用分栏，选键才用底部浮层，并在滚动表单之外保留当前键草稿预览。
 - 属性面板与大对话框都通过 `FE.createKeySession` 校验和提交。大对话框的移动先暂存，保存时与字段修改一起写入一次撤销记录，取消不得改变文档。定义列表打开属性窗时确保编辑标题可见，关闭后恢复列表位置与对应定义焦点。
 - 七类文件导出都经过 `FE.guardFileExport` 检查未应用 JSON；只能在明确选择已应用内容或 JSON 应用成功后下载。文件状态必须区分未应用草稿与已应用内容的下载状态。
 - `batch-editor.js` 的多选仅面向放置位置；复制内容与选择属于页面临时状态，不导出、不缓存、不接管系统剪贴板。文档改变清空选择，切换布局/片段/功能页退出多选，导入新布局清空复制来源。手机显式多选与 Ctrl/Command 点击共用同一逻辑，多选时禁用排列拖动。
@@ -148,7 +155,7 @@ node tools/build-examples.js     # 改过 examples/ 或示例打包映射
 
 - 布局、popup、definitions、theme、symbol 数据要区分文件类型；不要把 `symbols`、`emoji`、`kaomoji` 当布局名。
 - 多文件导入通过 `FE.planFolderImport(entries)` / `FE.buildProfileFromPlan(plan, layoutPath, defsPath)` 规划，definitions 合并不修改输入对象。plan 识别 `foxy.toolbar` / `foxy.keyboard-theme` / `foxy.symbols` / `foxy.emoji` / `foxy.kaomoji`（类型枚举与 App 的 `t90.java` 一致），非 JSON 文件进 `plan.assets`，多份共享定义进 `plan.definitionsList`（默认 `default.json`，`defsPath` 可切换）。
-- `foxy.toolbar` 是独立可编辑文件：`toolbar-editor.js` 调整 main / expanded 顺序与显示名，`FE.exportToolbarText()` 独立导出；原文与基线存在 `state.toolbarRaw`，`FE.toolbarDocFromStore` 只更新有变化的字段，保留字典/数组按钮表、原始 SVG、动作、containers、其他分组与未知字段。配置、名称、SVG 的变更走统一 mutate / snapshot / restore / autosave；激活态仅预览、不进入文档历史。
+- `foxy.toolbar` 是独立可编辑文件：`toolbar-editor.js` 编辑组、固定位置和完整 JSON，`toolbar-button.js` 编辑按钮动作与图标。原文与基线存在 `state.toolbarRaw`，`FE.toolbarDocFromStore` 只更新变更字段。配置走统一 mutate / snapshot / restore / autosave；预览状态不导出，未应用 JSON 单独恢复，导出经过草稿守卫。程序不得默默转换旧数组或丢未识别字段。
 - 常驻「导入主题文件夹」读取 JSON 与 SVG 文本、保留字体 File；布局切换通过 `FE.resourcesForLayout` 限定同包及祖先标准目录的共享 JSON，禁止借用兄弟包；definitions 下拉也仅列可用范围。切包清旧配色/工具栏/字体，再装配新资源；字体导入过期结果返回 stale，不允许旧异步读取覆盖新选择。
 - 工具栏 JSON 中的 icon / activeIcon 优先，散装 SVG 仅按 `FE.toolbarIconMatch` 精确映射补缺。功能键目录的 SVG 由 `FE.mergeFunctionKeyIcons` 合入 profile.icons：已有本地/共享定义或显式清空优先；命名绑定只接受确切文件名或同 ref 放置位置内联 SVG 的完整内容一致证据，不能按包目录名、用途或相似图形猜测。冲突不绑定，不改动作/变体/未声明状态；图标随布局导出和草稿保存。真正未知图标逐项警告并回落文字。资源范围、导出与恢复边界见 `docs/theme-package-import.md`。
 - 图标载荷的 `svg:` / `xml:` 前缀可有可无（App 端 `f52.java` 也是先找前缀、没有就原样用）。编辑器用 `FE.isBareIconMarkup` 认裸 `<svg …` / `<?xml …`，校验只 warn 不 err，图标对话框保存时自动补 `svg:` 前缀。
@@ -168,10 +175,11 @@ node tools/build-examples.js     # 改过 examples/ 或示例打包映射
 - 符号面板选中分组的文字/背景分别走 `symbolTabHighlightTextColor` / `symbolTabHighlightColor`；新版 `mv.c` 缺省保留独立内置默认色，不再继承用户的工具栏/候选色。`FE.THEME_FIELD_FALLBACK` 仅用于缺键时 `waterRippleColor` / `preeditHighlightColor` 继承 `accentColor`，显式 null 则保留内置默认。
 - 主题有 33 个有效颜色字段，另保留旧 `popupBorderColor`，故表单为 34 项；`FE.THEME_BACKGROUND_FIELDS` 是背景参数，不能作为未知颜色报警。三类背景配置位于 light/dark 槽，修改走 mutate，保留未知字段。
 - 背景控件在同一主题对象与配色槽内就地回填数值，不能在每次 change 时重建；否则原生方向键步进和 Tab 会失焦。切换主题对象或槽位时才重建。
-- 键盘上方工具栏预览由 `js/toolbar-preview.js` 画在 `#preview-toolbar`，而 `#preview-toolbar` **嵌在 `#preview-kb` 内部**、是键盘面板最上面那一行（实机同底色同宽度，单独成条会假造出宽度/底色差异）。它不自带宽度、圆角和底条；`renderPreview` 里 `clearEl(host)` 之后必须把它挂回首个子节点，**符号面板页同样要挂回并重画一次**（实机打开符号面板时工具栏不会消失，`app.js` 符号分支 `host.insertBefore(toolbarHost, host.firstChild)` + 再调一次 `FE.renderPreviewToolbar`，两页签用同一个 unit → 切换不跳变）。**不再有展开/收起两态**（用户口径 m08645）：`FE.toolbarAllIds(cfg)` 把 `main` + `expanded` 去重保序拼成**一条完整列表**（按 `FE.TOOLBAR_SAME_BUTTON` 的按钮身份去重：`theme` 与 `keyboard_tools` 是实机同一个按钮，同 label「主题」、同 `ic_tool_theme`、同点击 `r5.a`，见 `at0.java:1440` / `:1447-1450`；先出现者保留，默认留下主组的 `keyboard_tools`），全部按钮一次画在同一行里，**不会出现两个一模一样的主题按钮**；行尾**没有**展开/收起箭头，也不给它留 `padding-right`（留了会凭空多出可滚动量），所以工具栏高度与行数在任何操作下都不变；装不下时由轨道横向拖动查看。`keyboard_tools` 有图标（实机 `r71.f0` 复用 `ic_tool_theme`，显示名取 `tool_theme`=「主题」），不是纯文字 chip；主题包只给了「主题2.svg」时靠 `FE.TOOLBAR_ICON_ALIAS = { keyboard_tools: 'theme' }` 借用同一枚图标 —— **不允许一边主题图标一边内置调色板**，`theme` 自己有图标时别名不覆盖它。`rime_switches` 走**文字 chip**（实机 `iconRes = 0`，`at0.java:1533-1573`），文字取该 switch 的 `states` 项，**文案以 App 源码为准**：内置 `pinyin_simp.schema.yaml` / `stroke.schema.yaml` 里 `ascii_mode` 是 `reset: 0`、`states: [ 中文, 西文 ]`，故 `RIME_STATES = ['中文', '西文']`（写原字，不缩写不取首字）并按 `state.status.ascii_mode` 取值，跟着 `#pt-ascii` 复选框联动（`change` 已走 `renderPreview()`）；文字 chip 必须 `flex:0 0 auto` + `white-space:nowrap`，否则被 flex 压扁/裁切。
-- 工具栏是**横向滚动轨道**：结构 `.kbt`（= `#preview-toolbar`，宽度=键盘面板宽）> `.kbt-track`（`overflow-x:auto`，唯一滚动视口）> `.kbt-row`（`width:max-content` + `min-width:100%` + `nowrap` + `space-around`）；chip 一律 `flex:0 0 auto` **不收缩**，宽度不够就横向滚，绝不压扁。两端渐隐层挂在 `.kbt` 上（`position:absolute`，**在轨道外**），滑动带不走它。拖动/滚轮交互在 `bindTrack()`：pointerdown/move/up 改 `scrollLeft`（`setPointerCapture` 必须 `typeof … === 'function'` 守卫，DOM 桩没有），拖动后置 `suppressClick` 吞掉误触 click，滚轮只在 `scrollWidth > clientWidth` 时接管（否则不抢页面纵向滚动）；滚动位置记在标量 `scrollMemo`（只有一条工具栏）。`expanded` 组在 App 默认 4 项后追加 `voice`（用户要求），整行仍 `nowrap` 单行。尺寸常量来自 `os.java` / `w20.java` / `mf.java`，dp 换算一律走 `FE.kbDp`。
+- 键盘与符号页共用 `#preview-kb` 内的 `#preview-toolbar`。`FE.toolbarScene()` 默认模拟主栏，支持原位展开或弹出容器；`pins` 放在滚动轨道之外。空主栏／展开组的原生显示回退不应写回文件。内置两个方案的三项开关文字共用 `FE.previewSwitchStates`；非内置方案不假装连接了真实 Rime。
+- 仅「图标总览」使用 `FE.toolbarAllIds` 合并分组、去重同义入口、展示额外语音样本与滚动渐隐；常规视图不能把展开组或样本追加到主栏／导出。根据当前版本的 `r02`、`mu1`、`uh0`、`jm` 核对行为，dp 统一用 `FE.kbDp`。
 - 工具栏按钮与主题图标用**显式文件名映射表**（`FE.toolbarIconMatch`）配对，不许按中文名模糊匹配——水彩包里有「分体 / 分体激活」这类成对图标，模糊匹配会把两态混成一张。
-- 工具栏 chip 用不用激活图标只看 `FE.toolbarActiveSet()`（等价 `w20.java:279` 的 `os.k.contains(id)`）：全反编译里 `os.k` 只有 `size` / `one_hand` / `split_keyboard` 三处写入，其余按钮永不激活；**「显示出来」不等于「激活」**——把 `expanded` 组当 active 传下去会让主题的「*激活.svg」（水彩包画成「图标 + 一道粗斜杠」）全变成看似的禁用占位。
+- 工具栏「显示出来」不等于「激活」。尺寸、单手、分体、语音及反馈开关参照 `h02.j`，文本服务按所选阶段使用独立图标槽。资产只配置不运行。
+- `theme-images.js` 仅为用户已选目录中的确切相对路径创建 Blob URL，不向网络／本机任意路径取图；换目录回收旧 URL，位图不入草稿。`android-vector.js` 只转换可安全预览的静态节点，不改导出载荷。
 - 图标要不要被主题色染色由 `FE.iconTintable` 判定（等价 `hk0.w`）：全 svg 的 `fill` / `stroke` 都是 `currentColor` / `none` 才染色，出现任何实色就原样渲染。
 - 符号字体预览由 `js/font-preview.js` 接管：`--kb-preview-font` 挂在 `.kb-label` / `.kb-hint` / `.kb-badge-lp` 上（App 端 KEY_MAIN 与 KEY_ALT 是两个槽，编辑器只有一个导入入口）。覆盖度按当前布局**实际用到的字符**比对并如实报告缺失（实机回退系统字体）；解析失败不能阻断渲染。
 - 工具栏 SVG 随独立工具栏 JSON 导出，不进入布局或配色文件；字体、工具栏显隐与激活态仅用于预览。autosave 保存工具栏原文、配置、图标文本与显隐开关，不存字体二进制或 File 句柄；刷新后字体需重新选择。

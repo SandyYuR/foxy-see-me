@@ -40,6 +40,22 @@ function loadFE() {
 }
 const FE = loadFE();
 
+const builtinDir = path.join(__dirname, '..', 'builtins');
+const nativeFrontend = process.argv[2] === '--sync-native' ? process.argv[3] : null;
+if (process.argv.length > 2 && !nativeFrontend) throw new Error('用法：node tools/build-examples.js [--sync-native <APK 解包后的 assets/frontend>]');
+function builtinText(directory, type) {
+  const target = path.join(builtinDir, directory, 'default.json');
+  const source = nativeFrontend ? path.join(nativeFrontend, directory, 'default.json') : target;
+  const text = fs.readFileSync(source, 'utf8').replace(/\r\n?/g, '\n');
+  if (JSON.parse(text).type !== type) throw new Error('内置文件类型错误: ' + source);
+  if (nativeFrontend) {
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, text);
+  }
+  return text;
+}
+const builtinLayout = builtinText('layouts', 'foxy.keyboard-layout');
+const builtinPopup = builtinText('popups', 'foxy.popup-profile');
 const exDir = path.join(__dirname, '..', 'examples');
 const names = fs.readdirSync(exDir).filter(f => f.toLowerCase().endsWith('.json')).sort();
 const lines = ['window.FE = window.FE || {};', 'FE.EXAMPLE_FILES = {'];
@@ -126,9 +142,8 @@ lines.push('  return out;');
 lines.push('})();');
 const outPath = path.join(__dirname, '..', 'js', 'examples-bundle.js');
 fs.writeFileSync(outPath, lines.join('\n') + '\n');
-const defaultSource = fs.readFileSync(path.join(exDir, 'layout-variant.json'), 'utf8').replace(/\r\n?/g, '\n');
 const defaultPath = path.join(__dirname, '..', 'js', 'default-profile.js');
-fs.writeFileSync(defaultPath, 'window.FE = window.FE || {};\nFE.DEFAULT_PROFILE_TEXT=' + JSON.stringify(defaultSource) + ';\n');
+fs.writeFileSync(defaultPath, 'window.FE = window.FE || {};\nFE.DEFAULT_PROFILE_TEXT=' + JSON.stringify(builtinLayout) + ';\nFE.DEFAULT_POPUP_TEXT=' + JSON.stringify(builtinPopup) + ';\n');
 const layoutN = Object.values(meta).filter(m => m.kind === 'layout').length;
 const popupN = Object.values(meta).filter(m => m.kind === 'popup').length;
 const symN = Object.values(meta).filter(m => m.kind === 'symbol').length;

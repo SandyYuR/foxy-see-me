@@ -16,7 +16,7 @@ function registerPageSection(key,anchor){
 }
 ['preview-panel-title','pt-state-group','pt-theme','op-import','layout-select','json-editor',
  'keys-list','icons-list','actions-list','macros-list','popup-import','popup-preview','popup-keys','popup-json',
- 'tb-import','tb-main','tb-expanded','tb-labels','th-import','th-validation','th-colors','th-backgrounds','th-keytypes','th-json','sym-import','sym-validation','sym-list','sym-json'
+ 'tb-import','tb-main','tb-expanded','tb-labels','tb-json','th-import','th-validation','th-colors','th-backgrounds','th-keytypes','th-json','sym-import','sym-validation','sym-list','sym-json'
 ].forEach(function(id){registerPageSection(id,$(id));});
 registerPageSection('preview-legend',document.querySelector('.preview-legend'));
 // A few sections contain only static text or a collection of import controls.
@@ -31,6 +31,37 @@ Array.prototype.forEach.call(document.querySelectorAll('.tabpanel details.card')
 function capturePageSections(){
   var result={};Object.keys(pageSections).forEach(function(key){result[key]=pageSections[key].open;});return result;
 }
+FE.renderPageNavigator = function () {
+  var select = $('section-jump'), current = $('current-file'), panel = $(state.activeTab || 'tab-layout');
+  if (!select || !current || !panel) return;
+  var kinds = {'tab-popup':'popup', 'tab-theme':'theme', 'tab-toolbar':'toolbar', 'tab-symbols':state.symbolKind};
+  var kind = kinds[panel.id] || 'layout', status = $(kind + '-file-status'), editor = fileEditor(kind);
+  var present = kind === 'theme' ? state.themeProfile : kind === 'popup' ? state.popupProfile : kind === state.symbolKind ? (state.symbolProfiles || {})[kind] : true;
+  var text = present && status && status.textContent || '尚未加载文件';
+  if (current.textContent !== text) current.textContent = text;
+  current.title = text;
+  current.classList.toggle('has-draft', !!(editor.read && editor.read() != null));
+  if (select.dataset.page === panel.id) return;
+  clearEl(select);
+  select.appendChild(h('option', {value:''}, '选择分区…'));
+  select.appendChild(h('option', {value:'preview-panel-title'}, '键盘预览'));
+  Array.prototype.forEach.call(panel.querySelectorAll('[data-workspace-section]'), function (section) {
+    var title = section.querySelector('summary');
+    if (title) select.appendChild(h('option', {value:section.getAttribute('data-workspace-section')}, title.textContent.split(/[（—]/)[0].trim()));
+  });
+  select.dataset.page = panel.id;
+  select.value = '';
+};
+if ($('section-jump')) $('section-jump').addEventListener('change', function () {
+  var section = pageSections[this.value];
+  this.value = '';
+  if (!section) return;
+  section.open = true;
+  var title = section.querySelector('summary');
+  if (FE.cancelScrollRestore) FE.cancelScrollRestore();
+  if (title && title.focus) title.focus({preventScroll:true});
+  if (section.scrollIntoView) section.scrollIntoView({block:'start'});
+});
 var measurePending=false;
 function measureInspector(){
   measurePending=false;
@@ -91,8 +122,9 @@ function closeEditor(options) {
   showEmptyInspector();
   if(options.refresh!==false)refreshPreview();
   FE.autosaveDraft();
-  if(controller && controller.returnFocus) {
-    var target=document.querySelector(controller.returnFocus);
+  if(controller && !options.preserve && controller.previewTarget && state.compiled &&
+      state.compiled.resolvedName === controller.previewTarget.layoutName && !!state.compiled.split === controller.previewTarget.split) {
+    var target=$(FE.previewKeyId(controller.previewTarget.location));
     if(target && target.focus) target.focus({preventScroll:true});
   }
   if (controller && controller.listOrigin && typeof requestAnimationFrame === 'function') {
@@ -118,8 +150,8 @@ FE.reconcileInspectorSelection=function(){
   var t=c.editor.session.target;
   if(t.mode==='definition')return;
   var sel=state.sel;
-  var compiled=FE.compileLayout(state.profile,state.layoutName,{status:state.status,split:state.splitMode});
-  if(!sel||sel.s!==t.location.s||sel.r!==t.location.r||sel.k!==t.location.k||state.splitMode!==t.split||compiled.resolvedName!==t.layoutName)
+  var compiled=FE.compileLayout(state.profile,state.layoutName,{status:state.status,split:state.splitMode,validation:state.validation});
+  if(!sel||sel.s!==t.location.s||sel.r!==t.location.r||sel.k!==t.location.k||compiled.split!==t.split||compiled.resolvedName!==t.layoutName)
     FE.suspendKeyEditor();
 };
 FE.leaveKeyEditor=function(next) {
@@ -164,8 +196,11 @@ function mount(opts) {
   if(workspace) workspace.classList.add('has-inspector');
   document.body.classList.add('inspector-open');
   opts=Object.assign({},opts);
-  if(opts.layoutName) state.layoutName=opts.layoutName;
-  if(opts.split!=null) state.splitMode=opts.split;
+  var visible=opts.mode==='placement'&&state.compiled&&state.compiled.resolvedName===opts.layoutName&&state.compiled.split===opts.split;
+  if(!visible){
+    if(opts.layoutName) state.layoutName=opts.layoutName;
+    if(opts.split!=null && state.splitMode!==opts.split) FE.setSplitMode(opts.split);
+  }
   if(opts.location) state.sel=FE.deepClone(opts.location);
   // Always read the committed placement after a pending editor has applied.
   var target={mode:opts.mode,layoutName:opts.layoutName||state.layoutName,split:opts.split==null?state.splitMode:opts.split,location:opts.location};
@@ -191,7 +226,7 @@ function mount(opts) {
   var sample = h('div', {class: 'inspector-sample'},
     h('div', {class: 'inspector-sample-key'}), h('span', null, '当前键 · 草稿预览'));
   host.append(context,status,sample,body,errors,toolbar);
-  var c={committing:false,confirming:false,returnFocus:'.kb-key-sel',hasInvalidGesture:false};
+  var c={committing:false,confirming:false,previewTarget:opts.mode==='placement'?target:null,hasInvalidGesture:false};
   if (opts.fromDefinitionList) c.listOrigin = {tab: state.activeTab, scrollY: window.scrollY || 0};
   var previewTimer=null;
   function changed(session) {
@@ -278,7 +313,7 @@ function fileEditor(kind) {
   if (kind === 'layout') return {id: 'json-editor', read: function() {return state.jsonDirty ? $('json-editor').value : null;}, apply: FE.applyProfileText};
   if (kind === 'popup') return {id: 'popup-json', read: FE.readPopupJsonDraft, apply: FE.loadPopupProfileText};
   if (kind === 'theme') return {id: 'th-json', read: FE.readThemeJsonDraft, apply: FE.loadThemeProfileText};
-  if (kind === 'toolbar') return {id: 'tb-main', read: function() {return null;}};
+  if (kind === 'toolbar') return {id: 'tb-json', read: FE.readToolbarJsonDraft, apply: FE.applyToolbarJson};
   return {id: 'sym-json', read: function() {return kind === state.symbolKind && FE.readSymbolJsonDraft ? FE.readSymbolJsonDraft() : null;},
     apply: function(text) {return FE.loadSymbolProfileText(text, kind);}};
 }
@@ -308,6 +343,7 @@ FE.renderSaveStatus=function(){
         (state.exportBaselines[item[0]]===item[2]?'与最近生成的下载一致':'修改尚未导出');
     }
   });
+  FE.renderPageNavigator();
 };
 FE.noteFileExport=function(kind){
   fileData().forEach(function(item){if(item[0]===kind)state.exportBaselines[kind]=item[2];});
@@ -385,7 +421,7 @@ FE.captureWorkspace=function(){
       var snap=d.__draftSnapshot?d.__draftSnapshot():{kind:'form',fields:FE.readEditorFields(d)};
       snap.title=(d.querySelector('h3')||{}).textContent||'编辑窗口';return snap;
     }),
-    auxiliaryJson:{popup:FE.readPopupJsonDraft?FE.readPopupJsonDraft():null,
+    auxiliaryJson:{popup:FE.readPopupJsonDraft?FE.readPopupJsonDraft():null,toolbar:state.toolbarJsonDraft,
       theme:FE.readThemeJsonDraft?FE.readThemeJsonDraft():null,symbol:FE.readSymbolJsonDraft?FE.readSymbolJsonDraft():null,
       symbols:FE.readSymbolJsonDrafts?FE.readSymbolJsonDrafts():null},
     sectionOpen:capturePageSections(),
@@ -418,7 +454,9 @@ function recovery(){
       state.inspectorOpen=w.inspectorOpen!==false;
       state.suspendedEdits=Array.isArray(w.suspendedEdits)?w.suspendedEdits:[];
       if(w.status)state.status=w.status;
-      if(w.statusSample)state.statusSample=w.statusSample;
+      if(typeof w.statusSample==='string')state.statusSample=w.statusSample;
+      if(typeof state.status.schemaName!=='string')state.status.schemaName=state.statusSample;
+      if($('pt-schema-id'))$('pt-schema-id').value=state.status.schemaId||'';
       [['pt-shift','shift'],['pt-composing','composing'],['pt-ascii','ascii_mode'],['pt-disabled','disabled']].forEach(function(pair){if($(pair[0]))$(pair[0]).checked=!!state.status[pair[1]];});
       ['CTRL','ALT','META'].forEach(function(modifier){var el=$('pt-'+modifier.toLowerCase());if(el)el.checked=!!(state.status.modifiers&&state.status.modifiers[modifier]);});
       if($('pt-status-text'))$('pt-status-text').value=state.statusSample;
@@ -429,6 +467,8 @@ function recovery(){
       if(w.activeTab&&$(w.activeTab))FE.activateTab(w.activeTab);
       FE.renderAll();
       var aux=w.auxiliaryJson||{};
+      state.toolbarJsonDraft=typeof aux.toolbar==='string'?aux.toolbar:null;
+      if(FE.renderToolbarTab)FE.renderToolbarTab();
       if(FE.restorePopupJsonDraft)FE.restorePopupJsonDraft(aux.popup);
       if(FE.restoreThemeJsonDraft)FE.restoreThemeJsonDraft(aux.theme);
       if(FE.restoreSymbolJsonDrafts&&FE.isPlainObject(aux.symbols))FE.restoreSymbolJsonDrafts(aux.symbols);

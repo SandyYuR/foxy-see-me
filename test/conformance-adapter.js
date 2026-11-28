@@ -471,7 +471,7 @@ function convert(compiled, profile, status) {
         rowWidthFractions: (section.rows || []).map((row) => numOrNull(row.width)),
         rowWeightTotals: (section.rows || []).map((row) => numOrNull(row.totalWeight)),
         rows: (section.rows || []).map((row) => (row.keys || []).map((item) =>
-          convertKey(item, status, scope, row.heightUnits))),
+          convertKey(item, status, scope, row.defaultHeightUnits))),
       };
     }
     if (section.type === 'grid') {

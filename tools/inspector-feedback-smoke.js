@@ -19,7 +19,7 @@ require('./browser-harness').run(async({send,ev,ready,sleep,root,errors})=>{
   ok(Math.abs(geometry.width-409.5)<1,'属性面板宽度增加 5%');
   ok(await ev('parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--content-max"))===1362.9'),'中央工作区最大宽度增加 5%');
   ok(Math.abs(geometry.previewHeight-geometry.panelHeight)<2&&Math.abs(geometry.topGap)<2,'左右窗体顶边和高度对齐');
-  ok(geometry.tabsGap>=16,'标签页与上方窗体保持明确间距');
+  ok(geometry.tabsGap>=16,'桌面功能导航位于预览下缘，与编辑窗体保持间距');
   await ev('document.querySelectorAll(".inspector-empty-section summary").forEach(s=>{s.click();s.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));})');
   ok(await ev('document.querySelectorAll(".inspector-empty-section").length===6&&!document.querySelector(".inspector-empty-section[open]")'),'未选键时所有分栏收起且不能打开');
   ok(await ev('Array.from(document.querySelectorAll(".tabpanel [data-workspace-section]")).every(d=>d.open)'),'六个标签页的主分栏默认展开');

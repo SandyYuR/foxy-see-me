@@ -10,6 +10,9 @@ FE.buildGestureEditor = function (opts) {
    * 与松手动作。进入本对话框时 slot 恰为 drag；四向与松手用嵌套对话框（slot 为
    * drag.up 之类）复用同一套「引用 / 直接动作 / 动作名 / 宏」编辑能力。 */
   var isDrag = slot === 'drag';
+  var isDragDirection = FE.DRAG_DIRS.indexOf(slot.slice(5)) >= 0 && slot.indexOf('drag.') === 0;
+  var supportsSound = isLongPress || isDragDirection || slot.indexOf('swipe.') === 0;
+  var sound = supportsSound ? FE.buildSoundEffectSelect(FE.isPlainObject(g) ? g.soundEffect : undefined, !!(g && g.override)) : null;
   var names = {
     tap: '点击（tap）', doubleTap: '双击（doubleTap）',
     'swipe.up': '上滑（swipe.up）', 'swipe.down': '下滑（swipe.down）',
@@ -39,7 +42,8 @@ FE.buildGestureEditor = function (opts) {
       /* drag 的四个方向与松手不经过上面的 editor，单独进快照 */
       drag: isDrag ? FE.deepClone(dragDraft) : null,
       step: isDrag ? stepInp.value : '',
-      feedback: isDrag ? feedbackSel.value : ''
+      feedback: isDrag ? feedbackSel.value : '',
+      sound: sound ? sound.read() : undefined
     };
   });
   var inline = !!opts.inline;
@@ -57,18 +61,19 @@ FE.buildGestureEditor = function (opts) {
   else if (FE.isPlainObject(g)) {
     if (g.ref != null) mode = 'ref';
     else if (g.macro != null) mode = 'macro';
+    else if (!isHold && !isDrag && typeof g.action === 'string' && g.actions == null) mode = 'action-name';
     else mode = 'direct';
   } else mode = 'direct';
 
   var refName = (mode === 'ref' && FE.isPlainObject(g)) ? g.ref : null;
   if(opts.cached && opts.cached.refName!=null)refName=opts.cached.refName;
-  var actionName = (mode === 'action-name' && typeof g === 'string') ? g : null;
+  var actionName = mode === 'action-name' ? (typeof g === 'string' ? g : g.action) : null;
   var macroName = (mode === 'macro' && FE.isPlainObject(g)) ? g.macro : null;
-  var directSpec = null;
+  var directSpec = Array.isArray(g) ? g : null;
   if (mode === 'direct' && FE.isPlainObject(g)) {
     if (g.action != null) directSpec = g.action;
     else if (g.actions != null) directSpec = g.actions;
-    else if (g.type != null) directSpec = FE.omit(g, ['label', 'popup', 'repeat', 'popupKey', 'hint']);
+    else if (g.type != null) directSpec = FE.omit(g, ['label', 'popup', 'repeat', 'popupKey', 'hint', 'soundEffect']);
   }
   var startSpec = null, endSpec = null;
   var holdStartKey = null, holdEndKey = null;
@@ -97,7 +102,7 @@ FE.buildGestureEditor = function (opts) {
         }
       };
     }
-    return FE.buildActionEditor(spec);
+    return FE.buildActionEditor(spec, { allowRef: true, allowKeyRef: true });
   }
 
   function readHoldSide(editor, original) {
@@ -189,15 +194,12 @@ FE.buildGestureEditor = function (opts) {
     value: (isDrag && FE.isPlainObject(g) && g.step != null) ? String(g.step) : ''
   });
   var feedbackSel = h('select', { class: 'mini-select' });
+  feedbackSel.appendChild(h('option', { value: '' }, '继承（无继承时逐步振动）'));
   FE.DRAG_FEEDBACKS.forEach(function (fb) {
     feedbackSel.appendChild(h('option', { value: fb }, fb === 'none' ? 'none（无反馈）' :
       (fb === 'vibrate' ? 'vibrate（逐步震动，默认）' : 'key（完整按键反馈）')));
   });
-  /* 回填大小写不敏感：Foxy 契约允许 "KEY" / "Vibrate" 等写法，下拉统一选中
-   * 对应的小写 option；非法值（非枚举）才回落 vibrate。保存时 collectDragValue
-   * 写回的是下拉值，因此重新保存会把用户原文归一化成规范小写 —— 与 modifier
-   * 字段「图形界面重新保存时写规范形式」同一政策。 */
-  var fbValue = 'vibrate';
+  var fbValue = '';
   if (isDrag && FE.isPlainObject(g) && typeof g.feedback === 'string') {
     var fbLower = g.feedback.toLowerCase();
     if (FE.DRAG_FEEDBACKS.indexOf(fbLower) >= 0) fbValue = fbLower;
@@ -280,7 +282,7 @@ FE.buildGestureEditor = function (opts) {
       return null;
     }
     if (stepNum != null) out.step = stepNum;
-    if (feedbackSel.value && feedbackSel.value !== 'vibrate') out.feedback = feedbackSel.value;
+    if (feedbackSel.value) out.feedback = feedbackSel.value;
     /* 继承语义：既没有 ref 也没有任何实际内容，就当"移除字段"处理 */
     var hasBody = false;
     Object.keys(out).forEach(function (k) { if (out[k] !== undefined) hasBody = true; });
@@ -404,6 +406,10 @@ FE.buildGestureEditor = function (opts) {
         area.appendChild(h('div', { class: 'form-row' }, h('label', { class: 'mini-label' }, '结束动作' + (holdEndKey && holdEndKey !== 'end' ? '（' + holdEndKey + '）' : '')), endEditor.el));
       }
       if (isDrag) buildDragPanel();
+      if (sound) {
+        area.appendChild(h('div', {class: 'form-row form-inline'}, h('label', {class: 'mini-label'}, '手势音效'), sound.el,
+          isDragDirection ? h('span', {class: 'status'}, '仅在拖动反馈设为 key 时使用。') : null));
+      }
     }
   }
   modeSel.addEventListener('change', buildArea);
@@ -437,9 +443,13 @@ FE.buildGestureEditor = function (opts) {
         if (popupSel.value === '1') extras.popup = true;
         else if (popupSel.value === '0') extras.popup = false;
         else if(FE.isPlainObject(g)&&g.popup===null)extras.popup=null;
+        if (sound && sound.read() !== undefined) extras.soundEffect = sound.read();
         if (m === 'ref') {
           if (!refName) { gestureError('请选择引用的按键'); return; }
           value = Object.assign({ ref: refName }, extras);
+          if (!isHold && !isDrag && FE.isPlainObject(g) && g.ref) {
+            ['action', 'actions', 'macro'].forEach(function (field) { if (hasOwn(g, field)) value[field] = FE.deepClone(g[field]); });
+          }
           /* hold 引用可额外覆盖 start/end（文档：A hold reference can additionally
            * override its start/... and end/... fields）。之前这里漏读，导致填了却丢失。 */
           if (isHold) {
@@ -498,6 +508,7 @@ FE.buildGestureEditor = function (opts) {
       }
       if (FE.isPlainObject(value) && FE.isPlainObject(g)) {
         var known = ['ref','macro','action','actions','type','key','meta','modifier','state','text','layout','command','argument','label','hint','popup','repeat','popupKey','start','end','endAction','endActions','step','feedback'];
+        if (sound) known.push('soundEffect');
         Object.keys(g).forEach(function (key) { if (known.indexOf(key) < 0 && !(key in value)) value[key] = FE.deepClone(g[key]); });
       }
       return { ok: true, value: value };

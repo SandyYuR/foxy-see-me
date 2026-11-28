@@ -883,6 +883,26 @@ FE.buildIconPicker = function (opts) {
  * 写死 id 会产生重复 id（非法 HTML，且 list= 的关联行为不可靠）。 */
 var dlLayoutSeq = 0;
 var dlKeyRefSeq = 0;
+var dlCommandSeq = 0;
+
+FE.buildSoundEffectSelect = function (original, inherited) {
+  var select = h('select', { class: 'mini-select sound-effect-select', 'aria-label': '按键音效类型', 'data-draft-field': 'soundEffect' });
+  select.appendChild(h('option', { value: '' }, inherited ? '继承 / 自动' : '自动（按动作推断）'));
+  if (inherited || original === null) select.appendChild(h('option', { value: '__null__' }, '自动（清除继承的音效）'));
+  Object.keys(FE.SOUND_EFFECTS).forEach(function (name) {
+    select.appendChild(h('option', { value: name }, FE.SOUND_EFFECTS[name] + ' · ' + name));
+  });
+  var initial = original == null ? (original === null ? '__null__' : '') : FE.soundEffectName(original);
+  if (initial === null) {
+    initial = '__original__';
+    select.appendChild(h('option', { value: initial }, '原值（按自动处理）：' + String(original)));
+  }
+  select.value = initial;
+  return { el: select, read: function () {
+    if (select.value === initial) return original;
+    return select.value === '__null__' ? null : (select.value || undefined);
+  } };
+};
 
 FE.buildActionEditor = function (spec, opts) {
   opts = opts || {};
@@ -904,7 +924,7 @@ FE.buildActionEditor = function (spec, opts) {
 
   var initType = keyRefName != null ? 'keyref'
     : (refName != null ? 'ref'
-      : (spec ? (spec.macro != null ? 'macro' : (spec.type || '')) : ''));
+      : (spec ? (spec.macro != null ? 'macro' : String(spec.type || '').toLowerCase()) : ''));
 
   var root = h('div', { class: 'action-editor' });
   var typeSel = h('select', { class: 'mini-select' });
@@ -931,7 +951,7 @@ FE.buildActionEditor = function (spec, opts) {
   root.appendChild(h('div', { class: 'form-row form-inline' }, h('label', { class: 'mini-label' }, '类型'), typeSel));
   root.appendChild(fields);
 
-  var keySel, metaChks = [], modSel, modStateSel, textInp, textTypeSel, layoutInp, cmdSel, argInp, macroSel, refSel, keyRefInp;
+  var keySel, metaChks = [], modSel, modStateSel, textInp, textTypeSel, layoutInp, cmdSel, customCmd, argInp, macroSel, refSel, keyRefInp;
   var argumentOriginal = '';
 
   /* textarea 会把 CRLF 规范成 LF；未修改的载入文本仍按原始换行符写回。 */
@@ -987,16 +1007,17 @@ FE.buildActionEditor = function (spec, opts) {
       fields.appendChild(h('div', { class: 'form-row form-inline' }, h('label', { class: 'mini-label' }, '动作名'), refSel));
     } else if (t === 'key') {
       keySel = h('select', { class: 'mini-select wide' });
+      var currentKey = spec && typeof spec.key === 'string' ? spec.key.toUpperCase() : '';
       FE.KEYCODE_GROUPS.forEach(function (g) {
         var og = h('optgroup', { label: g.label });
         /* 显示名仿 f5a-see-me：英文键名后加括号备注（如 ESCAPE（Esc 退出））。
          * value 始终是 code 本身，所以写出的 JSON 不受显示名影响。 */
         g.names.forEach(function (n) {
-          og.appendChild(h('option', { value: n, selected: spec && spec.key === n }, FE.keycodeDisplayName(n)));
+          og.appendChild(h('option', { value: n, selected: currentKey === n }, FE.keycodeDisplayName(n)));
         });
         keySel.appendChild(og);
       });
-      if (spec && spec.key && !FE.ALL_KEYCODES[spec.key]) {
+      if (spec && spec.key && !FE.ALL_KEYCODES[currentKey]) {
         keySel.insertBefore(h('option', { value: spec.key, selected: true }, spec.key + '（自定义）'), keySel.firstChild);
       }
       var metaBox = h('div', { class: 'meta-checks' });
@@ -1020,8 +1041,9 @@ FE.buildActionEditor = function (spec, opts) {
       FE.MODIFIERS.forEach(function (m) { modSel.appendChild(h('option', { value: m, selected: modifierValue === m }, m)); });
       modStateSel = h('select', { class: 'mini-select' });
       /* TOGGLE_LOCKED 是命令（未锁定→锁定，已锁定→关闭），文档列为合法状态 */
+      var modifierState = spec && spec.state != null ? String(spec.state).toUpperCase() : 'ONESHOT';
       FE.MODIFIER_STATES.forEach(function (s) {
-        modStateSel.appendChild(h('option', { value: s, selected: !spec || spec.state === s || (s === 'ONESHOT' && !spec.state) }, s));
+        modStateSel.appendChild(h('option', { value: s, selected: modifierState === s }, s));
       });
       fields.appendChild(h('div', { class: 'form-row form-inline' },
         h('label', { class: 'mini-label' }, '修饰键'), modSel,
@@ -1050,10 +1072,29 @@ FE.buildActionEditor = function (spec, opts) {
         ? '临时层：切换后，下一次有效输入完成会返回原布局。自动返回仅在 Foxy 中生效。'
         : '符号 / Emoji / 颜文字也可用「app」动作的 symbols / emoji / kaomoji 命令打开。'));
     } else if (t === 'app') {
-      cmdSel = h('select', { class: 'mini-select wide' });
+      var initialCommand = spec && typeof spec.command === 'string' ? spec.command : '';
+      cmdSel = h('select', { class: 'mini-select wide action-command-select', 'aria-label': '应用命令' });
       FE.APP_COMMANDS.forEach(function (c) {
-        cmdSel.appendChild(h('option', { value: c[0], selected: spec && spec.command === c[0] }, c[0] + ' · ' + c[1]));
+        cmdSel.appendChild(h('option', { value: c[0], selected: initialCommand.toLowerCase() === c[0] }, c[0] + ' · ' + c[1]));
       });
+      var isCustom = initialCommand !== '' && !FE.APP_COMMANDS.some(function (entry) { return entry[0] === initialCommand.toLowerCase(); });
+      cmdSel.appendChild(h('option', { value: '__custom__', selected: isCustom }, '插件 / 自定义命令…'));
+      var commandRow = h('div', { class: 'form-row form-inline' }, h('label', { class: 'mini-label' }, '命令'), cmdSel);
+      var customRow = h('div', { class: 'form-row' });
+      var customList = 'plugin-commands-' + (++dlCommandSeq);
+      customCmd = h('input', { type: 'text', class: 'mini-input wide action-plugin-input', list: customList,
+        'aria-label': '插件命令', 'data-draft-field': 'pluginCommand', placeholder: 'js.<appId>', value: isCustom ? initialCommand : '' });
+      var pluginChoices = h('datalist', { id: customList });
+      ['js.llm_assistant', 'js.bilibili_translate'].forEach(function (name) { pluginChoices.appendChild(h('option', { value: name })); });
+      function renderCustom() {
+        clearEl(customRow);
+        if (cmdSel.value === '__custom__') {
+          customRow.appendChild(customCmd);
+          customRow.appendChild(pluginChoices);
+          customRow.appendChild(h('span', { class: 'dialog-hint' }, '使用插件注册的 App ID；设备需安装并授权对应插件。网页不会运行插件。'));
+        }
+      }
+      renderCustom();
       var argRow = h('div', { class: 'form-row form-inline' });
       function renderArgument(value, bindChange) {
         argumentOriginal = value;
@@ -1065,11 +1106,28 @@ FE.buildActionEditor = function (spec, opts) {
         argInp.value = value;
         argRow.appendChild(h('label', { class: 'mini-label' }, '参数'));
         argRow.appendChild(argInp);
+        var choices = FE.APP_ARGUMENT_CHOICES[cmdSel.value];
+        if (Array.isArray(choices)) {
+          var choicesId = 'action-arguments-' + (++dlCommandSeq);
+          argInp.setAttribute('list', choicesId);
+          var list = h('datalist', { id: choicesId });
+          choices.forEach(function (choice) { list.appendChild(h('option', { value: choice })); });
+          argRow.appendChild(list);
+        }
+        if (FE.APP_ARGUMENT_HINTS[cmdSel.value]) argRow.appendChild(h('span', { class: 'dialog-hint' }, FE.APP_ARGUMENT_HINTS[cmdSel.value]));
         if (bindChange) argInp.addEventListener('change', emit);
       }
       renderArgument(spec && spec.argument != null ? String(spec.argument) : '', false);
-      cmdSel.addEventListener('change', function () { renderArgument(textValue(argInp, argumentOriginal), true); });
-      fields.appendChild(h('div', { class: 'form-row form-inline' }, h('label', { class: 'mini-label' }, '命令'), cmdSel));
+      var previousCommand = cmdSel.value, argumentsByCommand = Object.create(null);
+      cmdSel.addEventListener('change', function () {
+        argumentsByCommand[previousCommand] = textValue(argInp, argumentOriginal);
+        previousCommand = cmdSel.value;
+        renderCustom();
+        renderArgument(argumentsByCommand[previousCommand] || '', true);
+      });
+      if (!isCustom) customCmd.addEventListener('change', emit);
+      fields.appendChild(commandRow);
+      fields.appendChild(customRow);
       fields.appendChild(argRow);
     } else if (t === 'macro') {
       macroSel = h('select', { class: 'mini-select wide' });
@@ -1117,8 +1175,8 @@ FE.buildActionEditor = function (spec, opts) {
       return { type: t, layout: layoutInp.value.trim() };
     }
     if (t === 'app') {
-      if (!cmdSel.value) return null;
-      var b = { type: 'app', command: cmdSel.value };
+      var command = cmdSel.value === '__custom__' ? customCmd.value.trim() : cmdSel.value;
+      var b = { type: 'app', command: command };
       var argument = cmdSel.value === 'commit_text' ? textValue(argInp, argumentOriginal) : (argInp ? argInp.value.trim() : '');
       if (argument) b.argument = argument;
       return b;
@@ -1414,7 +1472,8 @@ FE.openIconDialog = function (opts) {
     clearEl(preview);
     var markup = FE.iconMarkupFromPayload(payloadTa.value);
     if (!markup) {
-      preview.appendChild(h('span', { class: 'mini-label' }, '（载荷无法渲染：需以 svg: 或 xml: 开头）'));
+      preview.appendChild(h('span', { class: 'mini-label' }, FE.isAndroidIconMarkup(payloadTa.value)
+        ? '此 Android 图形不能静态预览；保留原文，键面回退到文字。' : '无法预览：请填写 SVG 或 Android 矢量 XML。'));
       return;
     }
     var box = h('span', { class: 'kb-icon-wrap', style: { width: '34px', height: '34px' } });
@@ -1453,9 +1512,9 @@ FE.openIconDialog = function (opts) {
       if (taken[name] && name !== opts.name) return fail('已经有同名图标: ' + name);
       /* 规范要求 svg: / xml: 前缀，但 App 的解析（f52.java）对裸 <svg> 也容错，
        * 所以这里不拒绝，而是补上前缀再保存，避免把作者手上能用的载荷判成非法。 */
-      if (!FE.isInlineIcon(payload) && FE.isBareIconMarkup(payload)) payload = 'svg:' + payload;
+      if (!FE.isInlineIcon(payload) && FE.isBareIconMarkup(payload)) payload = (FE.isAndroidIconMarkup(payload) ? 'xml:' : 'svg:') + payload;
       if (!FE.isInlineIcon(payload)) return fail('载荷必须以 svg: 或 xml: 开头');
-      if (!FE.iconMarkupFromPayload(payload)) return fail('载荷清洗后没有任何标记，无法渲染');
+      if (!FE.iconMarkupFromPayload(payload) && !FE.isAndroidIconMarkup(payload)) return fail('载荷没有可识别的 SVG 或 Android 图形');
       modal.close();
       opts.onChange(name, payload);
     }

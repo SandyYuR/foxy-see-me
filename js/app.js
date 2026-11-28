@@ -47,6 +47,8 @@ FE.RESERVED_LAYOUT_NAMES = ['symbols', 'emoji', 'kaomoji'];
  * 二、编辑器状态
  * ================================================================ */
 var NEUTRAL_STATUS = { composing: false, ascii_mode: false, disabled: false };
+var previewSwitchStates = { ascii_mode: ['中文', '西文'], full_shape: ['半角', '全角'], ascii_punct: ['。，', '．，'] };
+FE.previewSwitchStates = previewSwitchStates;
 var state = {
   profile: null,          // 当前布局 profile（foxy.keyboard-layout JSON）
   fileName: 'foxy-layout.json',
@@ -54,15 +56,16 @@ var state = {
   folderDefs: null,       // 该文件夹里的共享 definitions.json（导出时用于还原分包）
   folderLayoutPath: null, // 当前正在编辑的包内布局文件路径
   folderDefsPath: null,   // 该文件夹里选用的共享定义路径（definitions/*.json 多 profile 时）
+  folderPopupPath: null,
   folderToolbar: null,    // 该文件夹里的工具栏文件（foxy.toolbar）识别结果，供预览用
   folderHint: null,       // 需补选文件夹时的提示文案（null = 不提示，由 renderFolderOps 派生渲染）
   layoutName: null,       // 当前正在编辑/预览的命名布局
   /* 预览的「键盘状态」模拟。shift 是历史字段（决定 shiftedLabel / 弹出候选），
    * 同时镜像 modifiers.SHIFT；modifiers 是本轮按规范扩出来的四修饰键模拟表
    * （SHIFT/CTRL/ALT/META，对应 key.modifier 的合法取值）。 */
-  status: { composing: false, ascii_mode: false, disabled: false, shift: false,
+  status: { composing: false, ascii_mode: false, disabled: false, shift: false, schemaId: 'pinyin_simp', schemaName: '袖珍简化字拼音',
     modifiers: { SHIFT: false, CTRL: false, ALT: false, META: false } },
-  statusSample: '朙月拼音',
+  statusSample: '袖珍简化字拼音',
   theme: 'light',
   includeType: true,
   sel: null,              // 选中按键 {s, r, k}
@@ -94,7 +97,10 @@ var state = {
    * 但**仍渲染当前常规布局**，不切到 split 片段 —— 这是它与 splitMode 的唯一区别。
    * 用来查看同一套布局在宽屏下的观感（键会被拉得很宽），无需先造一份 split 片段。 */
   landscapeMode: false,
-  portraitW: null,      // 竖屏基准宽度（分体/横屏预览时记住，切回后恢复）
+  portraitW: null,      // 当前视口中常规键盘的实际宽度；预览隐藏时沿用上次测量值
+  previewHeightPct: 29,
+  previewMainLabelPct: 56,
+  previewAnnotations: false,
   popupProfile: null,     // 弹出菜单 profile（foxy.popup-profile JSON，由 popup-editor.js 管理）
   popupFileName: 'popups.json',
   popupSchema: 'default', // 弹出菜单当前编辑的 schema
@@ -194,6 +200,10 @@ var state = {
   toolbarLabels: null,
   toolbarRaw: null,       // 独立 foxy.toolbar 原文与编辑模型
   toolbarPreviewActive: {}, // 工具栏页的临时激活态，不导出
+  toolbarPreviewView: 'main',
+  toolbarServiceSlot: 'icon',
+  toolbarJsonDraft: null,
+  previewThemeImages: null,
   folderResources: null,  // 当前包内布局实际配对的资源与提示
   previewFontFamily: null,
   previewFontName: null,
@@ -206,24 +216,24 @@ var state = {
 };
 FE.state = state;
 
+function syncPreviewModeControls() {
+  if (typeof $ !== 'function') return;
+  var split = $('pt-split'), landscape = $('pt-landscape');
+  if (split) split.checked = state.splitMode;
+  if (landscape) landscape.checked = state.landscapeMode;
+}
 function setSplitModeState(value) {
   if(state.splitMode!==!!value&&FE.suspendKeyEditor)FE.suspendKeyEditor();
   state.splitMode = !!value;
   if (state.splitMode) state.landscapeMode = false;
-  var sp = typeof $ === 'function' ? $('pt-split') : null;
-  var ls = typeof $ === 'function' ? $('pt-landscape') : null;
-  if (sp) sp.checked = state.splitMode;
-  if (ls) ls.checked = state.landscapeMode;
+  syncPreviewModeControls();
   return state.splitMode;
 }
 function setLandscapeModeState(value) {
   if(state.landscapeMode!==!!value&&FE.suspendKeyEditor)FE.suspendKeyEditor();
   state.landscapeMode = !!value;
   if (state.landscapeMode) state.splitMode = false;
-  var sp = typeof $ === 'function' ? $('pt-split') : null;
-  var ls = typeof $ === 'function' ? $('pt-landscape') : null;
-  if (sp) sp.checked = state.splitMode;
-  if (ls) ls.checked = state.landscapeMode;
+  syncPreviewModeControls();
   return state.landscapeMode;
 }
 FE.setSplitMode = setSplitModeState;
@@ -298,12 +308,23 @@ function mergePatch(target, patch) {
       } else {
         target.hintTextSize = deepClone(v);
       }
+    } else if (k === 'modifierStates' && isPlainObject(v) && isPlainObject(target.modifierStates)) {
+      var states = deepClone(target.modifierStates);
+      Object.keys(v).forEach(function (slot) {
+        if (v[slot] === null) delete states[slot];
+        else if (isPlainObject(v[slot]) && isPlainObject(states[slot])) states[slot] = Object.assign({}, states[slot], deepClone(v[slot]));
+        else states[slot] = deepClone(v[slot]);
+      });
+      target.modifierStates = states;
     } else if (k === 'colors' && isPlainObject(v) && isPlainObject(target.colors)) {
       var col = deepClone(target.colors);
       for (var r in v) {
         if (r === 'states' && isPlainObject(v.states)) {
           var st = isPlainObject(col.states) ? deepClone(col.states) : {};
-          for (var sn in v.states) st[sn] = Object.assign({}, isPlainObject(st[sn]) ? st[sn] : {}, v.states[sn]);
+          Object.keys(v.states).forEach(function (sn) {
+            if (isPlainObject(st[sn]) && isPlainObject(v.states[sn])) st[sn] = Object.assign({}, st[sn], deepClone(v.states[sn]));
+            else st[sn] = deepClone(v.states[sn]);
+          });
           col.states = st;
         } else col[r] = deepClone(v[r]);
       }
@@ -630,8 +651,7 @@ FE.evalPlacement = function (placement, status, scope) {
 
 /* 修饰键状态外观（SKILL.md「Modifier State Appearance」）。
  * 只对**带 modifier 的键**生效，且只改 icon / label，不改修饰键行为或手势动作。
- * 状态判定：锁定（status.modifierLocks 模拟）> 激活（status.modifiers）> 未激活。
- * 编辑器没有锁定态模拟入口，locked 槽只在显式传入 modifierLocks 时才用上。 */
+ * 状态判定：锁定（status.modifierLocks 模拟）> 激活（status.modifiers）> 未激活。 */
 function modifierStateOf(eff, status) {
   if (!isPlainObject(eff) || !isPlainObject(eff.modifierStates)) return null;
   var name = FE.canonicalModifierName(eff.modifier);
@@ -662,7 +682,7 @@ FE.actionDisplay = function (a) {
   if (a == null) return '无';
   if (!isPlainObject(a)) return String(a);
   if (a.__builtin) return '内置动作 ' + a.__builtin;
-  switch (a.type) {
+  switch (String(a.type || '').toLowerCase()) {
     case 'key': {
       var meta = a.meta ? (Array.isArray(a.meta) ? a.meta : [a.meta]) : [];
       var parts = meta.map(function (m) {
@@ -726,6 +746,7 @@ FE.tapInfo = function (eff, status, depth, scope) {
     return r ? { action: r, label: null, ownLabel: false, popup: undefined } : null;
   }
   if (!isPlainObject(t)) return null;
+  if (typeof t.ref === 'string' && isPlainObject(t.override)) t = Object.assign({}, t.override, t);
   var hasOwn = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); };
   if (t.ref != null) {
     if (typeof t.ref !== 'string') return null;
@@ -739,7 +760,7 @@ FE.tapInfo = function (eff, status, depth, scope) {
     if (hasOwn(t, 'action') || hasOwn(t, 'actions')) {
       var spec = hasOwn(t, 'action') ? t.action : t.actions;
       act = (spec === null) ? FE.resolveActionSpec([], scope) : FE.resolveActionSpec(spec, scope);
-    }
+    } else if (typeof t.macro === 'string') act = FE.resolveActionSpec({ macro: t.macro }, scope);
     var hint = hasOwn(t, 'hint') ? ((t.hint == null) ? '' : t.hint)
       : (nested && nested.hint !== undefined ? nested.hint : undefined);
     var popup = hasOwn(t, 'popup') ? ((t.popup === null) ? false : t.popup)
@@ -794,6 +815,7 @@ FE.gestureInfo = function (g, status, depth, scope) {
   depth = depth || 0;
   var has = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); };
   var out = { raw: g };
+  if (typeof g.ref === 'string' && isPlainObject(g.override)) g = Object.assign({}, g.override, g);
   var refLabel = null, refHint, refPopup;
   if (g.ref != null && typeof g.ref === 'string') {
     var sub = FE.evalPlacement({ ref: g.ref }, status, scope);
@@ -823,7 +845,8 @@ FE.gestureInfo = function (g, status, depth, scope) {
   if (has(g, 'action') || has(g, 'actions')) {
     var spec = has(g, 'action') ? g.action : g.actions;
     out.action = (spec == null) ? FE.resolveActionSpec([], scope) : FE.resolveActionSpec(spec, scope);
-  }
+  } else if (g.ref && typeof g.macro === 'string') out.action = FE.resolveActionSpec({ macro: g.macro }, scope);
+  if (has(g, 'soundEffect')) out.soundEffect = FE.soundEffectName(g.soundEffect);
   if (g.repeat != null) out.repeat = g.repeat;
   if (g.popupKey != null) out.popupKey = g.popupKey;
   /* hold 的两侧可写成 start/end，也可写成 action/actions + endAction/endActions：
@@ -867,6 +890,7 @@ FE.dragInfo = function (g, status, depth, scope) {
         out.label = bi.label;
         out.hint = bi.hint;
         out.popup = bi.popup;
+        out.end = bi.end;
       }
     }
     out.ref = g.ref;
@@ -886,7 +910,7 @@ FE.dragInfo = function (g, status, depth, scope) {
   else if (own('endActions')) out.end = (g.endActions == null) ? null : FE.gestureInfo(g.endActions, status, depth + 1, scope);
   else if (out.end === undefined) out.end = null;
   if (Object.prototype.hasOwnProperty.call(g, 'step')) out.step = (g.step == null) ? null : g.step;
-  if (Object.prototype.hasOwnProperty.call(g, 'feedback')) out.feedback = (g.feedback == null) ? 'vibrate' : g.feedback;
+  if (typeof g.feedback === 'string' && FE.DRAG_FEEDBACKS.indexOf(g.feedback.toLowerCase()) >= 0) out.feedback = g.feedback.toLowerCase();
   if (Object.prototype.hasOwnProperty.call(g, 'label')) out.label = (g.label == null) ? '' : g.label;
   if (Object.prototype.hasOwnProperty.call(g, 'hint')) out.hint = (g.hint == null) ? '' : g.hint;
   if (Object.prototype.hasOwnProperty.call(g, 'popup')) out.popup = (g.popup === null) ? false : g.popup;
@@ -904,7 +928,7 @@ FE.rowsOfSection = function (section) {
     if (Array.isArray(r)) return { heightUnits: defH, width: null, totalWeight: null, keys: r, objectForm: false, raw: r };
     if (isPlainObject(r)) return {
       heightUnits: (typeof r.height === 'number' && isFinite(r.height) && r.height > 0) ? r.height : defH,
-      width: (typeof r.width === 'number' && isFinite(r.width) && r.width > 0) ? r.width : null,
+      width: (typeof r.width === 'number' && r.width >= 0 && r.width <= 1) ? r.width : null,
       totalWeight: (typeof r.totalWeight === 'number' && isFinite(r.totalWeight) && r.totalWeight > 0) ? r.totalWeight : null,
       keys: Array.isArray(r.keys) ? r.keys : [],
       objectForm: true, raw: r
@@ -952,7 +976,8 @@ FE.kbDp = function (dp, unit) {
 FE.KEY_APPEARANCE_SPEC = {
   cornerRadius: { key: 'keyCornerRadiusDp', min: 0, max: 24, def: 6 },
   gapHorizontal: { key: 'keyGapHorizontalDp', min: 0, max: 16, def: 3 },
-  gapVertical: { key: 'keyGapVerticalDp', min: 0, max: 16, def: 4 }
+  gapVertical: { key: 'keyGapVerticalDp', min: 0, max: 16, def: 4 },
+  mainLabel: { key: 'previewMainLabelPct', min: 40, max: 80, def: 56 }
 };
 
 function appearanceValue(spec) {
@@ -1004,19 +1029,31 @@ FE.keyCornerPx = function (cornerDp, unit, faceW, faceH) {
   return Math.max(0, r);
 };
 
-/* 预览键盘高度系数：只拉高、不拉宽、不放大字。
- * 口径 = 手机键盘高宽比 / 预览默认高宽比。
- * 默认值 1.38 = (0.31 × 20/9) / 0.5：0.31 是竖屏键盘高度百分比（Foxy 设置），
- * 20:9 是手机屏长宽比，0.5 是预览默认总高/宽（5 单位高 ÷ 10 单位宽）。
- * 由预览工具栏的高度滑杆（pt-height，百分比）换算：K = (pct/100 × 20/9) / 0.5。
- * 滑杆改动只重渲染预览；控制台直接改 FE.PREVIEW_HEIGHT_K 后重渲染也行。 */
-FE.PREVIEW_HEIGHT_K = 1.38;
-/* 高度百分比（15–60）→ 高度系数。屏长宽比按 20:9（H/W = 20/9）计。 */
 FE.heightPctToK = function (pct) {
-  var p = Number(pct);
-  if (!isFinite(p)) return 1.38;
-  p = Math.max(15, Math.min(60, p)) / 100;
-  return (p * 20 / 9) / 0.5;
+  var percent = Number(pct);
+  return (isFinite(percent) ? clamp(percent, 10, 90) : 29) * 800 / 100 / 180;
+};
+FE.PREVIEW_HEIGHT_K = FE.heightPctToK(29);
+
+FE.previewGeometry = function (compiled, unit, width, landscape, globalPct) {
+  var override = compiled && compiled.fragment && compiled.fragment.override || {};
+  var units = compiled && compiled.totalUnits > 0 ? compiled.totalUnits : 5;
+  var height = Number(override[landscape ? 'keyboardHeightPercentLandscape' : 'keyboardHeightPercent']);
+  var hasHeight = isFinite(height) && height >= 0.1 && height <= 0.9;
+  if (!hasHeight) height = (globalPct >= 10 && globalPct <= 90 ? Number(globalPct) : 29) / 100;
+  function padding(field, fallback) {
+    var value = override[field];
+    var numeric = typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value.trim()));
+    return FE.kbDp(numeric && Number.isInteger(Number(value)) && Number(value) >= 0 && Number(value) <= 150 ? Number(value) : fallback, unit);
+  }
+  var side = padding(landscape ? 'sidePaddingLandscapeDp' : 'sidePaddingDp', 4);
+  var bottom = padding(landscape ? 'bottomPaddingLandscapeDp' : 'bottomPaddingDp', 0);
+  var screen = FE.kbDp(800, unit);
+  var minimum = FE.kbDp(180, unit);
+  var available = Math.max(minimum, screen - FE.kbDp(128, unit) - bottom);
+  var frame = clamp(5 * Math.round(screen * height / 5), minimum, Math.min(FE.kbDp(600, unit), available));
+  return { height: frame, perUnit: frame / units, width: Math.max(0, width - 2 * side),
+    side: side, bottom: bottom, hasHeight: hasHeight, percent: height * 100 };
 };
 
 /* 网格预览的几何：间隙必须随列/行数缩放，**不能固定 5px**。
@@ -1027,13 +1064,13 @@ FE.heightPctToK = function (pct) {
  *
  * 这里让间隙总和不超过可用宽/高的 10%，并回传单元格实际尺寸供渲染推导字号。
  * 小网格（如 5 列的 numpad）算出来仍是 5px，外观完全不变。 */
-FE.gridMetrics = function (columns, rows, unit, totalUnits) {
+FE.gridMetrics = function (columns, rows, unit, totalUnits, frame) {
   var cols = (Number.isInteger(columns) && columns > 0) ? columns : 1;
   var rws = (Number.isInteger(rows) && rows > 0) ? rows : 1;
   var u = (typeof unit === 'number' && unit > 0) ? unit : 38;
   var units = (typeof totalUnits === 'number' && totalUnits > 0) ? totalUnits : 5;
-  var contentW = Math.max(0, u * 10 - 16);              // .kb 左右 padding 各 8px
-  var contentH = Math.max(24, units * u);
+  var contentW = frame ? frame.width : Math.max(0, u * 10 - 2 * FE.kbDp(4, u));
+  var contentH = frame ? units * frame.perUnit : Math.max(1, units * u);
   /* 上限 5px 保持小网格原样；下限 0.35px 防止格子被间隙吃成负数 */
   var colGap = Math.min(5, Math.max(0.35, contentW * 0.10 / Math.max(1, cols - 1)));
   var rowGap = Math.min(5, Math.max(0.35, contentH * 0.10 / Math.max(1, rws - 1)));
@@ -1140,13 +1177,18 @@ FE.gridScrollMetrics = function (viewW, contentW, trackW) {
   return { maxScroll: maxScroll, thumbW: thumbW, usable: usable, scrollable: usable > 0 };
 };
 
-FE.layoutHeightUnits = function (L) {
+FE.layoutHeightUnits = function (L, scope, status) {
   if (!isPlainObject(L) || !Array.isArray(L.sections)) return 0;
   var total = 0;
   L.sections.forEach(function (s) {
     if (!isPlainObject(s)) return;
     if (s.type === 'rows') {
-      FE.rowsOfSection(s).forEach(function (r) { total += r.heightUnits; });
+      FE.rowsOfSection(s).forEach(function (row) {
+        total += row.keys.reduce(function (maxHeight, key) {
+          var effective = scope ? FE.evalPlacement(key, status || NEUTRAL_STATUS, scope).eff : key || {};
+          return Math.max(maxHeight, typeof effective.height === 'number' && effective.height > 0 ? effective.height : row.heightUnits);
+        }, 0);
+      });
     } else if (s.type === 'grid') {
       /* 只认可采用值：非法 rowHeights 在 App 端会让**整个布局**解析失败，
        * 按用户实际会看到的高度（默认 5 单位）算才与手机一致。 */
@@ -1164,10 +1206,17 @@ FE.layoutHeightUnits = function (L) {
  * compileLayout() rejects chains that actually cycle for the current status,
  * matching Foxy's parser. */
 FE.resolvePreviewLayoutInfo = function (profile, name, status, seen) {
-  seen = seen || {};
+  var layouts = (profile && isPlainObject(profile.layouts)) ? profile.layouts : {};
+  if (!seen) {
+    seen = Object.create(null);
+    if (status && (name === 'default' || !hasOwnProp(layouts, name))) {
+      if (status.schemaId && hasOwnProp(layouts, status.schemaId)) name = status.schemaId;
+      else if (status.schemaName && hasOwnProp(layouts, status.schemaName)) name = status.schemaName;
+    }
+  }
   if (seen[name]) return { name: name, cycle: true };
   seen[name] = true;
-  var L = profile && profile.layouts && profile.layouts[name];
+  var L = hasOwnProp(layouts, name) && layouts[name];
   if (!isPlainObject(L)) return { name: name, cycle: false };
   if (Array.isArray(L.variants)) {
     var target = null;
@@ -1175,7 +1224,7 @@ FE.resolvePreviewLayoutInfo = function (profile, name, status, seen) {
       var v = L.variants[i];
       if (v && typeof v.layout === 'string' && variantMatches(v.when, status)) target = v.layout;
     }
-    if (target && profile.layouts[target]) {
+    if (target) {
       return FE.resolvePreviewLayoutInfo(profile, target, status, seen);
     }
   }
@@ -1193,13 +1242,13 @@ FE.resolvePreviewLayout = function (profile, name, status, seen) {
  * 编辑器读不到设备上装了哪些插件，所以只按命名规则放行（SKILL.md 要求
  * 「不要臆造插件 ID 或假设插件已安装」—— 放行不等于保证能执行）。 */
 function isPluginAppCommand(command) {
-  return typeof command === 'string' && /^js\.[A-Za-z0-9_.-]+$/.test(command);
+  return typeof command === 'string' && /^js\.[a-z0-9][a-z0-9._-]{0,63}$/i.test(command);
 }
 FE.isPluginAppCommand = isPluginAppCommand;
 
 function appCommandExists(command) {
   if (isPluginAppCommand(command)) return true;
-  return (FE.APP_COMMANDS || []).some(function (x) { return x[0] === command; });
+  return typeof command === 'string' && FE.APP_COMMANDS.some(function (entry) { return entry[0] === command.toLowerCase(); });
 }
 FE.appCommandExists = appCommandExists;
 
@@ -1246,9 +1295,10 @@ function validateAction(action, where, err, profile) {
   if (!isPlainObject(action)) { err(where + ' 必须是动作对象'); return; }
   var t = action.type;
   if (typeof t !== 'string' || !t) { err(where + ' 缺少动作 type'); return; }
+  t = t.toLowerCase();
   if (t === 'key') {
     if (typeof action.key !== 'string' || !action.key) err(where + ' 的 key 动作缺少 key');
-    else if (!FE.ALL_KEYCODES[action.key]) err(where + ' 使用了不支持的 KeyCode: ' + action.key);
+    else if (!hasOwnProp(FE.ALL_KEYCODES, action.key.toUpperCase())) err(where + ' 使用了不支持的 KeyCode: ' + action.key);
     if (action.meta != null) {
       var meta = Array.isArray(action.meta) ? action.meta : [action.meta];
       meta.forEach(function (m) {
@@ -1265,7 +1315,7 @@ function validateAction(action, where, err, profile) {
     if (!modifierName || FE.MODIFIERS.indexOf(modifierName) < 0) {
       err(where + ' 使用了不支持的 modifier: ' + action.modifier);
     }
-    if (action.state != null && FE.MODIFIER_STATES.indexOf(action.state) < 0) {
+    if (action.state != null && FE.MODIFIER_STATES.indexOf(String(action.state).toUpperCase()) < 0) {
       err(where + ' 使用了不支持的 modifier state: ' + action.state);
     }
   } else if (t === 'text' || t === 'commit') {
@@ -1281,13 +1331,19 @@ function validateAction(action, where, err, profile) {
       err(where + ' 的 ' + t + ' 目标不存在: ' + action.layout);
     }
   } else if (t === 'app') {
+    var command = typeof action.command === 'string' ? action.command.toLowerCase() : '';
     if (typeof action.command !== 'string' || !action.command) err(where + ' 的 app 动作缺少 command');
     else if (!appCommandExists(action.command)) err(where + ' 使用了不支持的 app command: ' + action.command);
-    /* commit_text 的 argument 是可选的（文档：reads its content from the optional
-     * argument field）；仅当写了 argument 但类型不对时报错。 */
-    else if (action.command === 'commit_text' && action.argument != null && typeof action.argument !== 'string') err(where + ' 的 commit_text 命令的 argument 必须是字符串');
-    /* select_schema / select_switch_option 需要 argument，缺失则 Foxy 端空转 */
-    else if ((action.command === 'select_schema' || action.command === 'select_switch_option') && (typeof action.argument !== 'string' || !action.argument)) err(where + ' 的 ' + action.command + ' 命令缺少字符串 argument');
+    else if (action.argument != null && typeof action.argument !== 'string') err(where + ' 的 ' + command + ' 命令的 argument 必须是字符串', {code: 'app-argument-type'});
+    else if (['select_schema', 'select_switch_option', 'toggle_switch', 'toggle_toolbar_container', 'editor_select_step'].indexOf(command) >= 0 && !(action.argument || '').trim()) {
+      err(where + ' 的 ' + command + ' 命令缺少字符串 argument', {code: 'app-argument-required'});
+    } else if (command === 'select_switch_option') {
+      var separator = action.argument.indexOf('=');
+      if (separator < 0 || !action.argument.slice(0, separator).trim() || !action.argument.slice(separator + 1).trim())
+        err(where + ' 的 select_switch_option 需要 argument 为 开关名=选项', {code: 'app-switch-option'});
+    } else if (command === 'editor_select_step' && FE.APP_ARGUMENT_CHOICES.editor_select_step.indexOf(action.argument.toLowerCase()) < 0) {
+      err(where + ' 的 editor_select_step 需要方向 left / right / up / down', {code: 'app-selection-direction'});
+    }
   } else {
     err(where + ' 使用了不支持的动作 type: ' + t);
   }
@@ -1345,9 +1401,9 @@ function iconNameProblem(name, scope) {
   if (name == null) return null;
   if (typeof name !== 'string') return '必须是字符串';
   if (!name) return '不能是空字符串（要清空图标请写 null）';
-  if (FE.ICONS.indexOf(name) >= 0) return null;
+  if (FE.isBuiltinIcon(name)) return null;
   if (FE.isInlineIcon(name) || FE.isBareIconMarkup(name)) {
-    return FE.iconMarkupFromPayload(name) ? null : '的载荷内容为空或无有效标记';
+    return FE.iconMarkupFromPayload(name) ? null : FE.isAndroidIconMarkup(name) ? '的 Android 图形不能静态预览，保留原文并回落到文字' : '的载荷内容为空或无有效标记';
   }
   if (hasOwnProp(iconMapOf(scope), name)) return null;
   /* 主题包的布局常把 my.* 图标放在同级的 definitions/default.json 里（蓝狐狸就是这样），
@@ -1393,7 +1449,10 @@ function checkModifierStates(obj, where, err, warnFn, effModifier, scope) {
       if (!ic) { err(sw + '.icon 不能是空字符串（要清空图标请写 null）', { code: 'bad-icon' }); return; }
       if (FE.ICONS.indexOf(ic) >= 0) return;
       if (FE.isInlineIcon(ic) || FE.isBareIconMarkup(ic)) {
-        if (!FE.iconMarkupFromPayload(ic)) err(sw + '.icon 的载荷内容为空或无有效标记', { code: 'bad-icon' });
+        if (!FE.iconMarkupFromPayload(ic)) {
+          if (FE.isAndroidIconMarkup(ic)) warnFn(sw + '.icon 的 Android 图形不能静态预览，已保留原文', {code:'unpreviewable-icon'});
+          else err(sw + '.icon 的载荷内容为空或无有效标记', { code: 'bad-icon' });
+        }
         return;
       }
       if (!hasOwnProp(iconMapOf(scope), ic)) {
@@ -1420,8 +1479,29 @@ function checkGestureRefs(container, where, err, profile, scope, warnFn) {
   warnFn = warnFn || function () {};
   var acts = scope ? scope.actions : ((state.profile && isPlainObject(state.profile.actions)) ? state.profile.actions : {});
   var macros = scope ? scope.macros : ((state.profile && isPlainObject(state.profile.macros)) ? state.profile.macros : {});
-  function checkOne(g, gw) {
+  function checkSound(source, path, supported) {
+    if (!isPlainObject(source) || source.soundEffect == null) return;
+    if (!supported) warnFn(path + ' 的 soundEffect 在此位置不生效', {code: 'unused-sound-effect'});
+    else if (!FE.soundEffectName(source.soundEffect)) warnFn(path + ' 的 soundEffect 未识别，Foxy 将自动选择音效', {code: 'unknown-sound-effect'});
+  }
+  function checkExpression(expression, path) {
+    if (Array.isArray(expression)) {
+      expression.forEach(function (part, index) { checkExpression(part, path + '[' + index + ']'); });
+    } else if (typeof expression === 'string') {
+      if (!hasOwnProp(acts, expression)) err(path + ' 引用动作名不存在: ' + expression, {code: 'gesture-action-ref'});
+    } else if (isPlainObject(expression) && expression.action != null) {
+      checkExpression(expression.action, path + '.action');
+    } else if (isPlainObject(expression) && expression.ref != null) {
+      if (typeof expression.ref !== 'string' || !lookupDef(expression.ref, scope)) err(path + '.ref 引用无法解析: ' + expression.ref, {code: 'gesture-key-ref'});
+    } else if (isPlainObject(expression) && expression.macro != null) {
+      if (!hasOwnProp(macros, expression.macro)) err(path + ' 引用宏不存在: ' + expression.macro, {code: 'gesture-macro-ref'});
+    } else validateAction(expression, path, err, profile);
+  }
+  checkSound(container, where, true);
+  function checkOne(g, gw, supportsSound) {
     if (g == null) return;
+    if (isPlainObject(g) && typeof g.ref === 'string' && isPlainObject(g.override)) g = Object.assign({}, g.override, g);
+    checkSound(g, gw, supportsSound);
     if (isPlainObject(g) && typeof g.ref === 'string' && !lookupDef(g.ref, scope)) err(gw + '.ref 引用无法解析: ' + g.ref);
     if (typeof g === 'string') {
       if (!acts[g]) err(gw + ' 引用动作名不存在: ' + g);
@@ -1429,7 +1509,7 @@ function checkGestureRefs(container, where, err, profile, scope, warnFn) {
     }
     /* 动作数组形式（drag 方向槽位常用）：逐项按动作校验，整体合法 */
     if (Array.isArray(g)) {
-      g.forEach(function (a, i) { validateAction(a, gw + '[' + i + ']', err, profile); });
+      checkExpression(g, gw);
       return;
     }
     if (!isPlainObject(g)) { err(gw + ' 的手势结构无效'); return; }
@@ -1437,52 +1517,46 @@ function checkGestureRefs(container, where, err, profile, scope, warnFn) {
     if (g.macro != null) {
       if (!macros[g.macro]) err(gw + ' 引用宏不存在: ' + g.macro);
     }
-    if (g.action != null) {
-      if (typeof g.action === 'string') {
-        if (!acts[g.action]) err(gw + ' 引用动作名不存在: ' + g.action);
-      } else if (Array.isArray(g.action)) {
-        g.action.forEach(function (a, i) { validateAction(a, gw + '.action[' + i + ']', err, profile); });
-      } else validateAction(g.action, gw + '.action', err, profile);
-    }
+    if (g.action != null) checkExpression(g.action, gw + '.action');
     if (g.actions != null) {
       if (!Array.isArray(g.actions)) err(gw + '.actions 必须是数组');
-      else g.actions.forEach(function (a, i) { validateAction(a, gw + '.actions[' + i + ']', err, profile); });
+      else checkExpression(g.actions, gw + '.actions');
     }
     if (g.type != null) validateAction(g, gw, err, profile);
     /* 手势里直接写的 icon（变体 / override 常用）引用未定义名字时同样只提示不报错：
      * 图标映射可能来自同级的共享定义文件（见 checkModifierStates 处的说明）。 */
     checkKeyIcon(g, gw, warnFn, scope);
-    if (g.start != null) validateAction(g.start, gw + '.start', err, profile);
-    if (g.end != null) validateAction(g.end, gw + '.end', err, profile);
-    if (g.endAction != null) validateAction(g.endAction, gw + '.endAction', err, profile);
+    if (g.start != null) checkExpression(g.start, gw + '.start');
+    if (g.end != null) checkExpression(g.end, gw + '.end');
+    if (g.endAction != null) checkExpression(g.endAction, gw + '.endAction');
     /* endActions 是数组形式（hold 结束侧的动作序列） */
     if (g.endActions != null) {
       if (!Array.isArray(g.endActions)) err(gw + '.endActions 必须是数组');
-      else g.endActions.forEach(function (a, i) { validateAction(a, gw + '.endActions[' + i + ']', err, profile); });
+      else checkExpression(g.endActions, gw + '.endActions');
     }
   }
-  ['tap', 'doubleTap', 'longPress', 'hold'].forEach(function (f) { checkOne(container[f], where + ' 的 ' + f); });
-  if (isPlainObject(container.swipe)) FE.SWIPE_DIRS.forEach(function (d) { checkOne(container.swipe[d], where + ' 的 swipe.' + d); });
+  ['tap', 'doubleTap', 'longPress', 'hold'].forEach(function (f) { checkOne(container[f], where + ' 的 ' + f, f === 'longPress'); });
+  if (isPlainObject(container.swipe)) FE.SWIPE_DIRS.forEach(function (d) { checkOne(container.swipe[d], where + ' 的 swipe.' + d, true); });
   checkDrag(container.drag, where + ' 的 drag');
   /* drag：方向槽位与 end 家族都走同一套手势校验，另外单独校验 step / feedback 的取值 */
   function checkDrag(dg, dw) {
     if (dg == null) return;
     if (!isPlainObject(dg)) { err(dw + ' 必须是对象'); return; }
-    FE.DRAG_DIRS.forEach(function (d) { checkOne(dg[d], dw + '.' + d); });
+    checkSound(dg, dw, false);
+    FE.DRAG_DIRS.forEach(function (d) { checkOne(dg[d], dw + '.' + d, true); });
     if (dg.end != null) checkOne(dg.end, dw + '.end');
     if (dg.endAction != null) checkOne(dg.endAction, dw + '.endAction');
     if (dg.endActions != null) {
       if (!Array.isArray(dg.endActions)) err(dw + '.endActions 必须是数组');
-      else dg.endActions.forEach(function (a, i) { validateAction(a, dw + '.endActions[' + i + ']', err, profile); });
+      else checkExpression(dg.endActions, dw + '.endActions');
     }
     if (dg.step != null && (typeof dg.step !== 'number' || !isFinite(dg.step) || dg.step <= 0)) {
       err(dw + '.step 必须是大于 0 的数字（单位 dp）');
     }
     /* feedback 大小写不敏感（Foxy 契约允许 "KEY" / "Vibrate" 等写法；
      * 原值仍按用户输入保留，导出与回显不做强制归一化）。 */
-    if (dg.feedback != null && typeof dg.feedback === 'string'
-        && FE.DRAG_FEEDBACKS.map(function (f) { return f.toUpperCase(); }).indexOf(dg.feedback.toUpperCase()) < 0) {
-      err(dw + '.feedback 只能是 ' + FE.DRAG_FEEDBACKS.join(' / ') + '：' + dg.feedback);
+    if (dg.feedback != null && (typeof dg.feedback !== 'string' || FE.DRAG_FEEDBACKS.indexOf(dg.feedback.toLowerCase()) < 0)) {
+      err(dw + '.feedback 只能是 ' + FE.DRAG_FEEDBACKS.join(' / ') + '：' + dg.feedback, {code: 'drag-feedback'});
     }
   }
 }
@@ -1553,7 +1627,10 @@ FE.validateProfile = function (profile) {
           if (!n) err('icons 含空名字');
           else if (typeof v !== 'string') err('icons.' + n + ' 必须是字符串');
           else if (!FE.isInlineIcon(v) && !FE.isBareIconMarkup(v)) err('icons.' + n + ' 必须以 svg: 或 xml: 开头（自定义图标载荷）');
-          else if (!FE.iconMarkupFromPayload(v)) err('icons.' + n + ' 的载荷内容为空或无有效标记');
+          else if (!FE.iconMarkupFromPayload(v)) {
+            if (FE.isAndroidIconMarkup(v)) warn('icons.' + n + ' 的 Android 图形不能静态预览，已保留原文', {code:'unpreviewable-icon',path:'icons.' + n});
+            else err('icons.' + n + ' 的载荷内容为空或无有效标记');
+          }
           /* 无前缀的裸标记 App 端能解析（f52.java 只在有前缀时剥），
            * 所以按内联载荷接受，只提示补前缀，不判非法。 */
           else if (!FE.isInlineIcon(v)) warn('icons.' + n + ' 没有 svg:/xml: 前缀，已按内联载荷处理（建议补前缀）');
@@ -1677,7 +1754,7 @@ FE.validateProfile = function (profile) {
           err('布局 “' + ln + '” 的 split 片段缺少有效的 sections');
         } else {
           validateSectionsArr(L.split.sections, ln, true);
-          var unSplit = FE.layoutHeightUnits(L), usSplit = FE.layoutHeightUnits(L.split);
+          var unSplit = FE.layoutHeightUnits(L, scope), usSplit = FE.layoutHeightUnits(L.split, scope);
           if (Math.abs(unSplit - usSplit) > 0.01) {
             warn('布局 “' + ln + '” 常规(' + (Math.round(unSplit * 100) / 100) +
               ') 与分体(' + (Math.round(usSplit * 100) / 100) + ')高度单位不一致');
@@ -1892,10 +1969,10 @@ FE.validateProfile = function (profile) {
 
     /* ---- 高度单位兼容性 ---- */
     if (layoutNames.length > 1) {
-      var unitsArr = layoutNames.map(function (ln) { return FE.layoutHeightUnits(profile.layouts[ln]); });
+      var unitsArr = layoutNames.map(function (ln) { return FE.layoutHeightUnits(profile.layouts[ln], scope); });
       var mn = Math.min.apply(null, unitsArr), mx = Math.max.apply(null, unitsArr);
       if (mx - mn > 0.01) {
-        warn('各布局总高度单位不一致（切换时键盘高度会变化）：' +
+        warn('各布局总高度单位不一致（同一单位在不同布局中的行高可能不同）：' +
           layoutNames.map(function (ln, i) { return ln + '=' + (Math.round(unitsArr[i] * 100) / 100); }).join('、'));
       }
     }
@@ -2582,6 +2659,7 @@ function compileKeyItem(placement, loc, status, scope) {
     var gi = FE.gestureInfo(g, status, 0, scope);
     if (!gi) return null;
     return {
+      firstAction: gi.action && gi.action.actions && gi.action.actions[0],
       display: gi.action ? gi.action.display : '',
       label: (gi.label != null && String(gi.label) !== '') ? String(gi.label) : null,
       popupKey: gi.popupKey != null ? String(gi.popupKey) : null
@@ -2608,6 +2686,7 @@ function compileKeyItem(placement, loc, status, scope) {
       if (!txt) return;
       item.hints[d] = {
         text: txt,
+        firstAction: gi && gi.action && gi.action.actions && gi.action.actions[0],
         display: gi && gi.action ? gi.action.display : '',
         label: (gi && gi.label != null && String(gi.label) !== '') ? String(gi.label) : null
       };
@@ -2655,14 +2734,11 @@ FE.compileSections = function (sections, status, scope) {
     if (s.type === 'rows') {
       var rows = [], total = 0;
       FE.rowsOfSection(s).forEach(function (row, ri) {
-        var maxKH = 1;
-        row.keys.forEach(function (kk) {
-          var kh = isPlainObject(kk) && typeof kk.height === 'number' && isFinite(kk.height) && kk.height > 0 ? kk.height : 1;
-          if (kh > maxKH) maxKH = kh;
-        });
+        var maxKH = 0;
         var items = row.keys.map(function (kk, ki) {
           var it = compileKeyItem(kk, { s: si, r: ri, k: ki, group: 'rows' }, status, scope);
-          it.maxKeyHeight = maxKH;
+          if (!(typeof it.eff.height === 'number' && it.eff.height > 0)) it.height = row.heightUnits;
+          maxKH = Math.max(maxKH, it.height);
           return it;
         });
         /* flex 权重 = 解析后的有效 weight（含定义链），与 App 的
@@ -2684,8 +2760,8 @@ FE.compileSections = function (sections, status, scope) {
         items.forEach(function (it, ki) {
           it.grow = effWs[ki] === 'auto' ? autoVal : (isFinite(Number(effWs[ki])) && Number(effWs[ki]) > 0 ? Number(effWs[ki]) : 0);
         });
-        rows.push({ heightUnits: row.heightUnits, width: row.width, totalWeight: row.totalWeight, keys: items, rowIndex: ri });
-        total += row.heightUnits;
+        rows.push({ heightUnits: maxKH, defaultHeightUnits: row.heightUnits, width: row.width, totalWeight: row.totalWeight, keys: items, rowIndex: ri });
+        total += maxKH;
       });
       out.sections.push({ type: 'rows', sectionIndex: si, rows: rows, heightUnits: total, keys: null });
       out.totalUnits += total;
@@ -2728,7 +2804,7 @@ FE.compileLayout = function (profile, layoutName, opts) {
   var status = opts.status || NEUTRAL_STATUS;
   var scope = opts.scope || scopeFrom(profile);
   var out = {
-    ok: true, layoutName: layoutName, resolvedName: layoutName, split: !!opts.split,
+    ok: true, layoutName: layoutName, resolvedName: layoutName, split: false,
     status: status, sections: [], totalUnits: 0, hasSplit: false, issues: []
   };
   if (!isPlainObject(profile) || !isPlainObject(profile.layouts)) {
@@ -2748,19 +2824,29 @@ FE.compileLayout = function (profile, layoutName, opts) {
     out.issues.push({ code: 'variant-cycle', message: '布局变体存在循环: ' + layoutName });
     return out;
   }
-  var L = profile.layouts[resolvedName] || profile.layouts[layoutName];
+  var L = hasOwnProp(profile.layouts, resolvedName) && profile.layouts[resolvedName];
   if (!isPlainObject(L)) {
-    out.ok = false; out.issues.push({ code: 'missing-layout', message: '找不到布局 ' + layoutName });
+    out.ok = false; out.issues.push({ code: 'missing-layout', message: '找不到布局 ' + resolvedName });
     return out;
   }
   out.hasSplit = isPlainObject(L.split);
   var frag = L;
   if (opts.split) {
-    if (!out.hasSplit) {
-      out.ok = false; out.issues.push({ code: 'no-split', message: '该布局没有 split 片段' });
-      return out;
+    var usable = out.hasSplit && Array.isArray(L.split.sections) && L.split.sections.length > 0;
+    if (usable && !opts.noVariants) {
+      var validation = opts.validation || FE.validateProfile(profile);
+      usable = !validation.issues.some(function (issue) {
+        return issue.level === 'error' && issue.layout === resolvedName && issue.isSplit;
+      });
     }
-    frag = L.split;
+    if (usable) {
+      out.split = true;
+      frag = Object.assign({}, L.split);
+      if (isPlainObject(L.override) || isPlainObject(frag.override)) frag.override = Object.assign({}, L.override, frag.override);
+    } else {
+      out.issues.push({ code: out.hasSplit ? 'invalid-split' : 'no-split', message: '没有可用的分体片段，显示常规布局' });
+      if (opts.noVariants) { out.ok = false; return out; }
+    }
   }
   out.fragment = frag;
   var compiled = FE.compileSections(frag.sections, status, scope);
@@ -2781,11 +2867,12 @@ FE.eachCompiledKey = function (compiled, cb) {
 };
 
 var ICONS_SVG = {
-  backspace: '<svg viewBox="0 0 24 24" class="kb-icon"><path d="M9 5h11a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 20 19H9l-6.2-6.2a1 1 0 0 1 0-1.6L9 5zm2.4 4.3-1.06 1.06L12.3 12.3l-1.96 1.96L11.4 15.3l1.96-1.95 1.95 1.95 1.07-1.07-1.96-1.95 1.96-1.96-1.07-1.06-1.95 1.95-1.96-1.95z" fill="currentColor"/></svg>',
-  shift: '<svg viewBox="0 0 24 24" class="kb-icon"><path d="M12 3.5 3.8 12.6c-.4.5-.05 1.2.58 1.2H9v5.2c0 .6.44 1 1 1h4c.56 0 1-.4 1-1v-5.2h4.62c.63 0 .98-.7.58-1.2L12 3.5z" fill="currentColor"/></svg>',
-  shiftOutline: '<svg viewBox="0 0 24 24" class="kb-icon"><path d="M12 4.4 4.9 12.4h3.6v5.4c0 .3.27.55.6.55h5.8c.33 0 .6-.25.6-.55v-5.4h3.6L12 4.4z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>',
-  enter: '<svg viewBox="0 0 24 24" class="kb-icon"><path d="M19 6.5v5.6c0 .9-.72 1.6-1.6 1.6H6.7l2.6-2.6-1.2-1.2-4.6 4.6 4.6 4.6 1.2-1.2-2.6-2.6h11.1c1.66 0 3-1.34 3-3V6.5h-2.2z" fill="currentColor"/></svg>'
+  backspace: '<svg viewBox="0 0 24 24" class="kb-icon"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M21.3191 4.63407C20.5538 3.88938 19.5855 3.55963 18.3866 3.40278C17.2186 3.24997 15.7251 3.24999 13.8342 3.25H11.1058C10.0228 3.24999 9.15832 3.24999 8.45039 3.31591C7.71946 3.38398 7.09979 3.52598 6.51512 3.84132C5.92948 4.15718 5.47496 4.59515 5.02578 5.16537C4.59197 5.7161 4.13289 6.43088 3.55968 7.32338L2.83702 8.44855C2.35887 9.19299 1.96846 9.80083 1.7023 10.3305C1.42424 10.8839 1.25 11.411 1.25 12C1.25 12.589 1.42424 13.1161 1.7023 13.6695C1.96845 14.1992 2.35886 14.807 2.83699 15.5514L3.55969 16.6766C4.1329 17.5691 4.59197 18.2839 5.02578 18.8346C5.47496 19.4048 5.92948 19.8428 6.51512 20.1587C7.09979 20.474 7.71947 20.616 8.45039 20.6841C9.15831 20.75 10.0228 20.75 11.1058 20.75H13.8341C15.725 20.75 17.2186 20.75 18.3866 20.5972C19.5855 20.4404 20.5538 20.1106 21.3191 19.3659C22.0872 18.6185 22.4299 17.6679 22.5924 16.4917C22.75 15.3511 22.75 13.8943 22.75 12.0577V11.9422C22.75 10.1056 22.75 8.64883 22.5924 7.50827C22.4299 6.33205 22.0872 5.38153 21.3191 4.63407Z"/><path fill="currentColor" d="M11.0303 8.96967C10.7374 8.67678 10.2625 8.67678 9.96965 8.96967C9.67676 9.26256 9.67676 9.73744 9.96965 10.0303L11.9393 12L9.96967 13.9697C9.67678 14.2626 9.67678 14.7374 9.96967 15.0303C10.2626 15.3232 10.7374 15.3232 11.0303 15.0303L13 13.0607L14.9696 15.0303C15.2625 15.3232 15.7374 15.3232 16.0303 15.0303C16.3232 14.7374 16.3232 14.2625 16.0303 13.9697L14.0606 12L16.0303 10.0304C16.3232 9.73746 16.3232 9.26258 16.0303 8.96969C15.7374 8.6768 15.2625 8.6768 14.9696 8.96969L13 10.9394L11.0303 8.96967Z"/></svg>',
+  shift: '<svg viewBox="0 0 24 24" class="kb-icon" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.28 17.90V12H4.48C3.40 12 2.89 10.66 3.70 9.94L10.43 3.95C11.33 3.16 12.67 3.16 13.57 3.95L20.30 9.94C21.11 10.66 20.60 12 19.52 12H16.72V17.90C16.72 19.20 15.66 20.26 14.36 20.26H9.64C8.34 20.26 7.28 19.20 7.28 17.90Z"/></svg>',
+  enter: '<svg viewBox="0 0 56 56" class="kb-icon"><path transform="translate(28 28) scale(.88) translate(-28 -28)" fill="currentColor" d="M19.2811 49.5156C20.5233 49.5156 21.3436 48.6719 21.3436 47.4531C21.3436 46.8438 21.1561 46.3984 20.7811 46.0234L14.0311 39.4375 9.578 35.6406 15.0858 35.875H44.992C50.4529 35.875 52.7267 33.3672 52.7267 28.0703V14.2188C52.7267 8.7578 50.4529 6.4844 44.992 6.4844H31.8671C30.578 6.4844 29.7342 7.4219 29.7342 8.5703C29.7342 9.7188 30.578 10.6562 31.8671 10.6562H44.992C47.4764 10.6562 48.5545 11.7344 48.5545 14.2188V28.0703C48.5545 30.625 47.4764 31.7031 44.992 31.7031L15.0858 31.7031 9.578 31.9375 14.0311 28.1406 20.7811 21.5547C21.1561 21.1797 21.3436 20.7109 21.3436 20.1016C21.3436 18.9062 20.5233 18.0391 19.2811 18.0391C18.7655 18.0391 18.1561 18.2969 17.7577 18.6953L3.9764 32.2188C3.5077 32.664 3.2733 33.2031 3.2733 33.7891C3.2733 34.3516 3.5077 34.914 3.9764 35.3594L17.7577 48.8828C18.1561 49.2813 18.7655 49.5156 19.2811 49.5156Z"/></svg>'
 };
+var lockedShiftSvg = ICONS_SVG.shift.replace('</svg>', '<path d="M5.5 22h13"/></svg>');
+ICONS_SVG.return = ICONS_SVG.enter;
 /* 取图标映射（顶层 icons）。scope 可显式传入尚未装入 state 的 profile。 */
 function iconMapOf(scope) {
   var p = scope ? scope.profile : state.profile;
@@ -2809,7 +2896,9 @@ function iconMarkupFromPayload(payload) {
    * 先剥前缀再规范化，没有前缀时按标记本身处理，这里保持一致。 */
   if (i < 0 && FE.isBareIconMarkup(s)) i = 0;
   if (i < 0 || !s.slice(i).trim()) return null;
-  var out = s.slice(i).trim();
+  var out = FE.iconXmlBody(s);
+  if (/^<vector(?=[\s/>])/.test(out)) return FE.vectorPreviewSvg ? FE.vectorPreviewSvg(out) : null;
+  if (!/^<svg(?=[\s/>])/i.test(out)) return null;
   out = out.replace(/<script[\s\S]*?<\/script\s*>/gi, '');
   out = out.replace(/<script[^>]*\/?>/gi, '');
   out = out.replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
@@ -2826,7 +2915,8 @@ FE.iconMarkupFromPayload = iconMarkupFromPayload;
  * 未知名字按 Foxy 规则「不渲染图标」。 */
 function iconSvgOf(icon, scope) {
   if (typeof icon !== 'string' || !icon) return null;
-  if (ICONS_SVG[icon]) return ICONS_SVG[icon];
+  var builtin = icon.trim().toLowerCase();
+  if (hasOwnProp(ICONS_SVG, builtin)) return ICONS_SVG[builtin];
   var map = iconMapOf(scope);
   if (Object.prototype.hasOwnProperty.call(map, icon)) {
     var mapped = iconMarkupFromPayload(map[icon]);
@@ -2930,6 +3020,8 @@ function snapshot() {
   return JSON.stringify({
     layout: state.profile,
     popup: state.popupProfile || null,
+    popupFileName: state.popupFileName,
+    folderPopupPath: state.folderPopupPath,
     toolbar: { raw: state.toolbarRaw, config: state.toolbarConfig, labels: state.toolbarLabels, icons: state.toolbarIcons, source: state.folderToolbar },
     theme: state.themeProfile || null,
     symbol: {
@@ -2966,12 +3058,11 @@ function restoreSnapshot(s) {
    state.landscapeMode = o.landscapeMode === true && !state.splitMode;
    var themeCtl = $('pt-theme');
    if (themeCtl) themeCtl.value = state.theme;
-   var splitCtl = $('pt-split');
-   if (splitCtl) splitCtl.checked = state.splitMode;
-   var landscapeCtl = $('pt-landscape');
-   if (landscapeCtl) landscapeCtl.checked = state.landscapeMode;
+   syncPreviewModeControls();
    state.profile = FE.normalizeProfile(o.layout || {});
   state.popupProfile = o.popup != null ? o.popup : null;
+  if (typeof o.popupFileName === 'string') state.popupFileName = o.popupFileName;
+  state.folderPopupPath = o.folderPopupPath || null;
   if (state.popupProfile != null && FE.normalizePopupProfile) {
     state.popupProfile = FE.normalizePopupProfile(state.popupProfile);
   }
@@ -3160,7 +3251,9 @@ function autosave() {
       symbolLegacy: state.symbolLegacy || null,
       symbolKind: state.symbolKind,
       splitMode: state.splitMode, landscapeMode: state.landscapeMode, includeType: state.includeType,
-      previewHeightPct: state.previewHeightPct != null ? state.previewHeightPct : 31,
+      previewHeightPct: state.previewHeightPct,
+      previewMainLabelPct: state.previewMainLabelPct,
+      previewAnnotations: state.previewAnnotations,
       /* 按键外观三项（纯预览设置，不进 Foxy 文件）：跟草稿一起存，
        * 否则每次刷新都要重拖一遍。越界值在读取处回落默认。 */
       keyCornerRadiusDp: state.keyCornerRadiusDp,
@@ -3183,7 +3276,8 @@ function autosave() {
       toolbarLabels: state.toolbarLabels || null,
       toolbarRaw: state.toolbarRaw || null,
       folderToolbar: state.folderToolbar || null,
-      folderDefsPath: state.folderDefsPath || null
+      folderDefsPath: state.folderDefsPath || null,
+      folderPopupPath: state.folderPopupPath || null
     }));
     state.saveStatus = 'saved';
     state.savedAt = Date.now();
@@ -3204,14 +3298,22 @@ function applyProfileText(text, opts) {
     setOpStatus(state.lastParseError, 'error');
     return false;
   }
+  if ((p.type != null && p.type !== 'foxy.keyboard-layout') || !hasOwnProp(p, 'layouts')) {
+    state.lastParseError = '这不是布局文件：需要 layouts，类型应为 foxy.keyboard-layout。';
+    setOpStatus(state.lastParseError, 'error');
+    return false;
+  }
   p = FE.normalizeProfile(p);
   state.profile = p;
+  if (opts.fileName) state.fileName = opts.fileName;
   if (FE.resetBatchEditor) FE.resetBatchEditor();
   /* 单文件导入 / 示例 / JSON 页应用：均为「自包含单文件」语义，
    * 清掉文件夹导入上下文与补全提示，避免导出时按旧包剥离定义而错拆、提示残留。 */
   state.folderPlan = null;
   state.folderDefs = null;
   state.folderDefsPath = null;
+  state.folderPopupPath = null;
+  state.folderResources = null;
   state.folderToolbar = null;
   state.folderLayoutPath = null;
   state.folderHint = null;
@@ -3499,20 +3601,30 @@ function scheduleJsonCheck() {
 }
 
 /* 切换标签页（供导入失败时跳转到 JSON 页等场景复用） */
-function activateTab(id) {
-  if (state.editorController && FE.leaveKeyEditor) { FE.leaveKeyEditor(function(){activateTab(id);}); return; }
-  document.querySelectorAll('.tab').forEach(function (b) {
+function activateTab(id, focusTab) {
+  var panel = $(id);
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.tabs .tab'));
+  var target = tabs.find(function (button) { return button.dataset.tab === id; });
+  if (!panel || !target) return;
+  if (state.activeTab !== id && state.editorController && !state.editorController.committing && FE.leaveKeyEditor) {
+    var previous = tabs.find(function (button) { return button.dataset.tab === state.activeTab; });
+    if (focusTab && previous) previous.focus({preventScroll: true});
+    FE.leaveKeyEditor(function () { activateTab(id, focusTab); });
+    return;
+  }
+  tabs.forEach(function (b) {
     var on = b.dataset.tab === id;
     b.classList.toggle('active', on);
     b.setAttribute('aria-selected', on ? 'true' : 'false');
+    b.setAttribute('tabindex', on ? '0' : '-1');
   });
   document.querySelectorAll('.tabpanel').forEach(function (p) { p.classList.remove('active'); });
-  var panel = document.getElementById(id);
-  if (panel) panel.classList.add('active');
+  panel.classList.add('active');
   /* 记下当前页签：renderPreview 据此决定渲染键盘还是**符号面板**
    * （App 端符号面板整块替换键盘，见 foxy-render-spec.md §8）。 */
   var prevTab = state.activeTab;
   state.activeTab = id;
+  if (FE.renderPageNavigator) FE.renderPageNavigator();
   if (id === 'tab-keys') renderKeysTab();
   if (id === 'tab-popup' && FE.renderPopupTab) FE.renderPopupTab();
   if (id === 'tab-theme' && FE.renderThemeTab) FE.renderThemeTab();
@@ -3529,6 +3641,8 @@ function activateTab(id) {
   if (prevTab !== id && FE.syncBatchContext && FE.refreshBatchSelection) {
     FE.syncBatchContext(); FE.refreshBatchSelection();
   }
+  if (focusTab) target.focus();
+  if (prevTab !== id && (id === 'tab-layout' || id === 'tab-keys' || id === 'tab-actions')) renderJsonTab();
 }
 FE.activateTab = activateTab;
 
@@ -3575,17 +3689,36 @@ FE.syncPreviewPanelChrome = syncPreviewPanelChrome;
  * 只能把「条件里出现过的选项名 + 常开选项」列成开关，让预览状态可调。
  * **条件里一个选项名都没有时整组隐藏**：那时的勾选不影响任何渲染结果。
  * 关掉的选项与未声明一样是中性：不写进条件里的时候不参与判定。 */
-function renderPreviewOptionToggles() {
+function renderPreviewOptionToggles(compiled) {
   var host = null;
   if (typeof document !== 'undefined') host = document.getElementById('pt-options');
   if (!host) return;
   var st = state.status;
   if (!isPlainObject(st.options)) st.options = {};
+  var summary = $('pt-state-summary'), reset = $('pt-clear-states');
+  if (summary && reset) {
+    var active = FE.MODIFIERS.filter(function (name) { return FE.statusModifierOn(st, name); }).map(function (name) {
+      return name + (st.modifierLocks && st.modifierLocks[name] ? ' 锁定' : '');
+    });
+    if (st.composing) active.push('组字');
+    if (st.ascii_mode) active.push('ASCII');
+    if (st.disabled) active.push('停用');
+    Object.keys(st.options).forEach(function (name) { if (st.options[name]) active.push(name); });
+    summary.textContent = active.length ? active.slice(0, 2).join(' · ') + (active.length > 2 ? ' +' + (active.length - 2) : '') : '未启用';
+    summary.title = active.join('、');
+    reset.disabled = !active.length;
+  }
   /* 先看「当前 profile 的条件里到底用到过哪些选项名」。一个都没有时整组隐藏 ——
    * 连四个常开选项也不列：那时勾选改的只是一个没人读的键，勾与不勾预览毫无变化，
    * 摆出来只会让人以为开关坏了（默认 profile 就是这种状态，0 处选项条件）。
    * 常开选项只在**确实有选项条件**时才有资格占位（它们不必由 schema 声明）。 */
-  var used = (state.validation && state.validation.optionNames) || [];
+  var used = ((state.validation && state.validation.optionNames) || []).slice();
+  if (state.previewToolbar && state.toolbarPreviewView === 'container:rime_switches') used.push('full_shape', 'ascii_punct');
+  if (compiled) FE.eachCompiledKey(compiled, function (item) {
+    var source = item && item.eff && item.eff.statusLabel;
+    if (isPlainObject(source)) source = source.source;
+    if (typeof source === 'string' && source.indexOf('switch:') === 0 && source !== 'switch:ascii_mode' && hasOwnProp(previewSwitchStates, source.slice(7))) used.push(source.slice(7));
+  });
   clearEl(host);
   if (!used.length) { host.hidden = true; return; }
   var names = {};
@@ -3643,17 +3776,33 @@ function ensureCurSections() {
  * ================================================================ */
 /* 有效标签（应用 Shift 与状态标签示例）。
  * status / statusSample 由调用方传入，不再隐式读全局 state，便于任意状态渲染。 */
-function displayLabel(eff, status, statusSample) {
-  status = status || state.status;
-  if (eff.statusLabel != null) {
-    return statusSample != null ? statusSample : (state.statusSample || '示例');
+var previewKeyPairs = Object.create(null);
+Object.keys(FE.BUILTIN_KEYS).forEach(function (name) {
+  var key = FE.BUILTIN_KEYS[name], tap = key.tap;
+  if (!tap || tap.type !== 'key' || !key.label || key.label.length !== 1) return;
+  var pair = previewKeyPairs[tap.key] || (previewKeyPairs[tap.key] = {});
+  pair[tap.meta && tap.meta.indexOf('SHIFT') >= 0 ? 'shift' : 'base'] = key.label;
+});
+
+function printableLabel(label, action, shifted) {
+  if (!action || action.type !== 'key' || /^[A-Z]$/.test(label)) return label;
+  var pair = previewKeyPairs[String(action.key).toUpperCase()];
+  if (!pair || !pair.base || !pair.shift || label !== pair.base && label !== pair.shift) return label;
+  var meta = Array.isArray(action.meta) ? action.meta : [action.meta];
+  return shifted || meta.some(function (part) { return String(part).toUpperCase() === 'SHIFT'; }) ? pair.shift : pair.base;
+}
+
+function displayLabel(item, status) {
+  var eff = item.eff;
+  var source = typeof eff.statusLabel === 'string' ? eff.statusLabel : eff.statusLabel && eff.statusLabel.source;
+  var schema = status.schemaName == null ? state.statusSample : status.schemaName;
+  if (source === 'schema_name' && typeof schema === 'string' && schema.trim()) return schema;
+  if (typeof source === 'string' && source.indexOf('switch:') === 0) {
+    var name = source.slice(7);
+    if (hasOwnProp(previewSwitchStates, name)) return previewSwitchStates[name][(name === 'ascii_mode' ? status.ascii_mode : optionState(status)[name]) ? 1 : 0];
   }
-  var raw = rawLabelOf(eff, status) || '';
-  if (status.shift) {
-    if (typeof eff.shiftedLabel === 'string') return eff.shiftedLabel;
-    if (/^[a-z]$/.test(raw)) return raw.toUpperCase();
-  }
-  return raw;
+  if (status.shift && typeof eff.shiftedLabel === 'string') return eff.shiftedLabel;
+  return eff.modifier ? item.label : printableLabel(item.label, item.summaries.tap && item.summaries.tap.firstAction, status.shift);
 }
 
 /* 提示字号：按方向查找（hintSizeOf 定义在纯逻辑段，方向名大小写不敏感）。
@@ -3666,14 +3815,14 @@ function hintFontPx(eff, dir, unit) {
   var base = FE.kbDp(12, unit);
   var n = hintSizeOf(eff.hintTextSize, dir);
   var scale = (typeof n === 'number') ? n / 12 : 1;
-  return clamp(base * scale, 6, 16);
+  return Math.max(0, base * scale);
 }
 
 /* 键文字号：基准 **22sp**（`r40.java:57` 的 keyTextSize 默认值），可被布局每键
  * `textSize` 覆盖（`v40.java:426-435`）。除数是 22，与 App 的"覆盖值就是 sp 值"一致。 */
 function keyFontPx(eff, unit) {
   var scale = (typeof eff.textSize === 'number') ? eff.textSize / 22 : 1;
-  return clamp(FE.kbDp(22, unit) * scale, 8, 42);
+  return Math.max(0, FE.kbDp(22, unit) * scale);
 }
 
 /* Foxy 布局颜色是 #AARRGGBB（alpha 在前），浏览器 CSS 的 8 位 hex 是
@@ -3916,32 +4065,11 @@ function applyKeyColors(el, eff, pressed, status) {
     if (pr) col.background = pr;
   }
 
-  /* 运行时状态色：优先级 modifierActive < modifierLocked < pressed，按序叠加。
-   * 状态判定统一走 FE.keyStateOpts（color-source.js），与预览/编辑面口径一致：
-   * 该方法按 App 的 m00.k 返回 { pressed, modifierActive, modifierLocked }。
-   * ⚠️ 编辑器目前只模拟 modifierActive（按该键自己声明的 modifier 查预览的修饰键
-   * 模拟表 state.status.modifiers，Shift/Ctrl/Alt/Meta 各一个开关），**没有
-   * modifierLocked 的模拟入口**（App 端锁定是另一个状态，l30 枚举里独立存在）。
-   * 这里仍让 locked 参与叠加链，一旦将来加了锁定开关，无需改这段。
-   * 下面 fallback 仅在 color-source.js 尚未加载（脚本顺序在 app.js 之后）时生效，
-   * 必须与 FE.keyStateOpts 的判定保持一致。 */
-  var stOpts = (FE.keyStateOpts ? FE.keyStateOpts(eff, status, pressed)
-    : { pressed: !!pressed,
-        /* 与 FE.keyStateOpts 逐字对应：statusModifierOn 缺失时仅对 SHIFT 回落 status.shift，
-         * 这样「color-source.js 已加载 / 未加载」两条路径的判定完全一致。 */
-        modifierActive: !pressed && eff.modifier != null && (FE.statusModifierOn
-          ? FE.statusModifierOn(status, eff.modifier)
-          : (FE.canonicalModifierName(eff.modifier) === 'SHIFT' && !!(status && status.shift))),
-        modifierLocked: false });
-  var modifierOn = !!(stOpts.modifierActive || stOpts.modifierLocked);
-  var chain = [];
-  if (isPlainObject(c.states)) {
-    if (modifierOn) {
-      if (isPlainObject(c.states.modifierActive)) chain.push(c.states.modifierActive);
-      if (isPlainObject(c.states.modifierLocked)) chain.push(c.states.modifierLocked);
-    }
-    if (pressed && isPlainObject(c.states.pressed)) chain.push(c.states.pressed);
-  }
+  var stOpts = FE.keyStateOpts ? FE.keyStateOpts(eff, status, pressed) : { pressed: !!pressed };
+  var modifierOn = FE.statusModifierOn(status, eff.modifier) || stOpts.modifierLocked;
+  var stateName = FE.currentKeyState && FE.currentKeyState(stOpts);
+  var current = stateName && c.states && c.states[stateName];
+  var chain = isPlainObject(current) ? [current] : [];
   var stateShadow = null;
   var stateText = false;   /* 状态链里是否显式给了主文字色 */
   chain.forEach(function (st) {
@@ -3957,6 +4085,7 @@ function applyKeyColors(el, eff, pressed, status) {
       var ssh = foxyColorToCss(st.shadow);
       if (ssh) stateShadow = ssh;
     }
+    if (strokeOn && foxyColorToCss(st.border)) col.borderColor = foxyColorToCss(st.border);
   });
   /* ⭐ 修饰键激活/锁定的主文字色（规范 §1.4，v40.e:346-371）：
    *   states[PRESSED/MODIFIER_LOCKED/MODIFIER_ACTIVE].text 都无
@@ -3964,30 +4093,28 @@ function applyKeyColors(el, eff, pressed, status) {
    * 注意它是**覆盖**布局每键 colors.text 与主题 keyTextColor 的 —— 规范原文
    * 「都无且… → accentColor」，即这条只在状态显式给 text 时才让位。
    * accentColor 的取值走 color-source 的 resolveThemeField（唯一解析入口）。 */
-  if (modifierOn && !stateText && !pressed) {
+  if (modifierOn && !stateText) {
     var accCss = themeAccentCss();
     if (accCss) col.color = accCss;
   }
-  /* 按下与修饰键激活的键默认隐藏普通阴影；只有该状态显式给出 shadow 才绘制（含透明值）。
-   * ⚠️ 这条已正确实现（规范 §5 行动项 9），别改成"按下也画阴影"。 */
-  if (pressed || modifierOn) col.boxShadow = stateShadow ? shadowCss(stateShadow) : 'none';
+  if (pressed || stOpts.modifierLocked || stateShadow) col.boxShadow = shadowLayerOn && stateShadow ? shadowCss(stateShadow) : 'none';
+  var states = c.states || {};
+  var stateBg = ['modifierActive', 'modifierLocked'].some(function (name) { return states[name] && foxyColorToCss(states[name].background); });
+  el.classList.toggle('kb-key-image-through', !bs.borderB && !isActionKeyType(eff.keyType) && !bg && !stateBg && !modifierOn &&
+    !(pressed && (c.pressed || (current && current.background))));
 
   Object.assign(el.style, col);
-  applyHintColors(el, eff);
+  applyHintColors(el, eff, stOpts);
 }
 
 /* 提示文字颜色：基础 hint 作用于全部四向，hintTop/hintBottom/hintLeft/hintRight 按边覆盖。
  * 单独抽出是因为滑动提示元素是在按键主体着色之后才 append 的，
  * buildPreviewKey 需要在挂完提示后再调用一次。
  * 主题兜底（③④）同样垫在最下面：布局的 hint / hintXxx 一旦给出就盖住主题值。 */
-function applyHintColors(el, eff) {
-  var c = isPlainObject(eff.colors) ? eff.colors : null;
-  var tc = (FE.themeKeyColors && eff.spacer !== true) ? FE.themeKeyColors(eff.keyType) : null;
-  if (!c && !tc) return;
-  c = c || {};
-  var hintBase = typeof c.hint === 'string' ? c.hint : (tc ? tc.hint : null);
-  var hintEdge = { up: c.hintTop, down: c.hintBottom, left: c.hintLeft, right: c.hintRight };
-  var themeEdge = tc ? { up: tc.hintUp, down: tc.hintDown, left: tc.hintLeft, right: tc.hintRight } : null;
+function applyHintColors(el, eff, opts) {
+  if (!FE.resolveRole || eff.spacer) return;
+  opts = Object.assign({ includeBuiltin: true }, opts || (FE.keyStateOpts && FE.keyStateOpts(eff, state.status, false)));
+  var hintEdge = { up: 'hintTop', down: 'hintBottom', left: 'hintLeft', right: 'hintRight' };
   var hints = el.querySelectorAll('.kb-hint');
   for (var hi = 0; hi < hints.length; hi++) {
     var hel = hints[hi];
@@ -3995,10 +4122,7 @@ function applyHintColors(el, eff) {
     for (var dj in hintEdge) {
       if (hel.classList.contains('kb-hint-' + dj)) { dir = dj; break; }
     }
-    var hc = (dir && typeof hintEdge[dir] === 'string') ? hintEdge[dir]
-      : (dir && themeEdge && themeEdge[dir] ? themeEdge[dir] : hintBase);
-    var hcc = typeof hc === 'string' ? foxyColorToCss(hc) : null;
-    if (hcc) hel.style.color = hcc;
+    if (dir) hel.style.color = foxyColorToCss(FE.resolveRole(hintEdge[dir], eff, opts).value) || '';
   }
 }
 
@@ -4043,7 +4167,7 @@ function itemTooltip(item, shift) {
   if (item.popupKey) {
     var tipLine = '长按弹出: popupKey=' + item.popupKey;
     if (state.popupProfile && FE.popupCandidates) {
-      var popupSchema = FE.popupSchemaName ? FE.popupSchemaName(state.popupProfile, state.popupSchema) : 'default';
+      var popupSchema = FE.popupSchemaName ? FE.popupSchemaName(state.popupProfile, state.status.schemaId || state.popupSchema) : 'default';
       var pc = FE.popupCandidates(state.popupProfile, popupSchema, item.popupKey, shift);
       tipLine += pc ? ' · ' + pc.length + ' 个候选' : ' · 弹出菜单未定义';
     }
@@ -4058,7 +4182,8 @@ function itemTooltip(item, shift) {
 function buildKeyEl(item, unit, opts) {  opts = opts || {};
   var eff = item.eff;
   var status = state.status;
-  var maxKeyHeight = opts.maxKeyHeight != null ? opts.maxKeyHeight : 1;
+  var mainPercent = appearanceValue(FE.KEY_APPEARANCE_SPEC.mainLabel);
+  var hintPercent = (100 - mainPercent) / 2;
   /* 字号上限：只有**网格预览**会传（见 buildGridSection）。
    * 格子比标准字号还小时必须缩字，否则 18px 的字落进 3.7×9.7px 的格子会上下压叠成墨块。
    * 行区段的键不传 → Infinity，行为与从前完全一致。 */
@@ -4072,8 +4197,10 @@ function buildKeyEl(item, unit, opts) {  opts = opts || {};
     : null;
   // 全链路只用一个 unit（竖屏口径）：行高、字号、图标、提示全部由此算。
   // 分体的"变宽"只靠容器 kb-split + flex 拉伸，绝不在这里乘系数。
-  var el = h(item.previewOnly || item.spacer ? 'div' : 'button', {
-    type:'button', 'aria-label': item.label || (item.placement && item.placement.ref) || '编辑按键',
+  var interactive = !item.previewOnly && !item.spacer;
+  var el = h(interactive ? 'button' : 'div', {
+    type: interactive ? 'button' : null, id: interactive ? FE.previewKeyId(item) : null,
+    'aria-hidden': item.spacer ? 'true' : null, 'aria-label': item.label || (item.placement && item.placement.ref) || '编辑按键',
     class: 'kb-key' + (item.keyType ? ' kt-' + String(item.keyType).toLowerCase() : '') +
       (item.isBroken ? ' kb-key-broken' : '') +
       (item.previewOnly ? ' kb-key-preview-only' : '') +
@@ -4093,13 +4220,7 @@ function buildKeyEl(item, unit, opts) {  opts = opts || {};
     var faceW = (typeof opts.faceW === 'number') ? opts.faceW : null;
     var faceH0 = (typeof opts.faceH === 'number') ? opts.faceH : null;
     el.style.borderRadius = FE.keyCornerPx(cornerDp, unit, faceW, faceH0) + 'px';
-  }
-  if (maxKeyHeight > 0) {
-    var hfrac = item.height / maxKeyHeight;
-    if (hfrac < 0.999) {
-      el.style.height = (hfrac * 100) + '%';
-      el.style.alignSelf = 'center';
-    }
+    if (keyBorderState().strokeOn) el.style.borderWidth = FE.kbDp(1, unit) + 'px';
   }
   applyKeyColors(el, eff, false, status);
 
@@ -4107,29 +4228,28 @@ function buildKeyEl(item, unit, opts) {  opts = opts || {};
   if (iconSvg) {
     var wrap = h('span', { class: 'kb-icon-wrap' });
     var svg = iconSvg;
-    /* Shift 图标随「Shift 是否开启」切实心/描边。modifier 大小写不敏感，
-     * 开着 CTRL/ALT/META 不该点亮 Shift 图标，故按该键自己的修饰键判断。 */
-    if (eff.icon === 'shift' && FE.canonicalModifierName(eff.modifier) === 'SHIFT') {
-      var shiftOn = FE.statusModifierOn(state.status, 'SHIFT');
-      svg = shiftOn ? ICONS_SVG.shift : ICONS_SVG.shiftOutline;
-      if (shiftOn) wrap.classList.add('kb-icon-active');
+    if (String(eff.icon).trim().toLowerCase() === 'shift' && FE.canonicalModifierName(eff.modifier) === 'SHIFT') {
+      var stateAppearance = modifierStateAppearance(eff, status);
+      if (status.modifierLocks && status.modifierLocks.SHIFT && !(stateAppearance && hasOwnProp(stateAppearance, 'icon'))) svg = lockedShiftSvg;
+      if (FE.statusModifierOn(status, 'SHIFT')) wrap.classList.add('kb-icon-active');
     }
     wrap.innerHTML = svg;
-    /* 下限也分情况：行区段保持原来的 14px（窄窗口下外观零变化），
-     * 网格预览才允许降到 6px，否则小格子里的图标会撑破键框。 */
-    var iw = clamp(Math.min(unit * 0.52, fontCap), isFinite(fontCap) ? 6 : 14, 40);
+    if (FE.iconTintable && FE.iconTintable(svg)) wrap.classList.add('kb-icon-monochrome');
+    var iw = Math.max(0, Math.floor(mainPercent / 100 * Math.min(opts.faceW, opts.faceH)));
     wrap.style.width = iw + 'px';
     wrap.style.height = iw + 'px';
     el.appendChild(wrap);
   } else {
     /* 修饰键状态外观可能给了该状态的 label（如 locked 的 ⇪）：
      * 它优先于 displayLabel 的 Shift 大写推导。 */
-    var label = item.stateLabel !== undefined ? item.stateLabel : displayLabel(eff);
+    var label = item.stateLabel !== undefined ? item.stateLabel : displayLabel(item, status);
     if (label !== '' && label != null) {
+      var swipe = state.swipeHints === false ? {} : eff.swipe || {};
       el.appendChild(h('span', {
         class: 'kb-label',
-        style: { fontSize: capFont(keyFontPx(eff, unit)) + 'px' }
-      }, label));
+        style: { fontSize: capFont(keyFontPx(eff, unit)) + 'px', maxWidth: swipe.left || swipe.right ? mainPercent + '%' : '100%',
+          maxHeight: swipe.up || swipe.down ? mainPercent + '%' : '100%' }
+      }, String(label).replace(/\r\n|[\r\n]/g, ' ')));
     }
   }
 
@@ -4148,36 +4268,33 @@ function buildKeyEl(item, unit, opts) {  opts = opts || {};
     if (!FE.swipeHintVisible(d)) return;
     hasHints = true;
     var hs = { fontSize: capFont(hintFontPx(eff, d, unit)) + 'px' };
-    if (tight) {
-      /* 覆盖 CSS 的固定 top/bottom/left/right，改成随格子缩小的内缩 */
-      if (d === 'up') hs.top = tight.y + 'px';
-      else if (d === 'down') hs.bottom = tight.y + 'px';
-      else if (d === 'left') hs.left = tight.x + 'px';
-      else if (d === 'right') hs.right = tight.x + 'px';
-    }
-    el.appendChild(h('span', { class: 'kb-hint kb-hint-' + d, style: hs }, hh.text));
+    var horizontal = d === 'left' || d === 'right';
+    hs.maxWidth = horizontal ? hintPercent + '%' : '100%';
+    hs.maxHeight = horizontal ? '100%' : hintPercent + '%';
+    hs[{up:'top', down:'bottom', left:'left', right:'right'}[d]] = Math.min(FE.kbDp(horizontal ? 3 : 1, unit), (horizontal ? opts.faceW : opts.faceH) * hintPercent / 200) + 'px';
+    el.appendChild(h('span', { class: 'kb-hint kb-hint-' + d, style: hs }, printableLabel(hh.text, hh.firstAction, status.shift).replace(/\r\n|[\r\n]/g, ' ')));
   });
   if (hasHints) {
     /* 提示元素刚挂上，此时再上色（applyKeyColors 调用时它们还不存在） */
     applyHintColors(el, eff);
   }
   /* 长按徽标（蓝） */
-  if (item.lpLabel) {
+  if (state.previewAnnotations && item.lpLabel) {
     var lpStyle = { fontSize: capFont(hintFontPx(eff, 'up', unit)) + 'px' };
     if (tight) { lpStyle.top = tight.y + 'px'; lpStyle.right = tight.x + 'px'; }
     el.appendChild(h('span', { class: 'kb-badge-lp', style: lpStyle }, item.lpLabel));
   }
   /* 按住徽标（橙） */
-  if (item.holdLabel) {
+  if (state.previewAnnotations && item.holdLabel) {
     var hdStyle = { fontSize: capFont(hintFontPx(eff, 'up', unit)) + 'px' };
     if (tight) { hdStyle.top = tight.y + 'px'; hdStyle.right = tight.x + 'px'; }
     el.appendChild(h('span', { class: 'kb-badge-lp kb-badge-hold', style: hdStyle }, item.holdLabel));
   }
   /* 长按弹出菜单徽标（键下方中央的 ⌄） */
-  if (item.popupKey) {
+  if (state.previewAnnotations && item.popupKey) {
     var pkTitle = '长按弹出菜单 popupKey: ' + item.popupKey;
     if (state.popupProfile && FE.popupCandidates) {
-      var popupSchema = FE.popupSchemaName ? FE.popupSchemaName(state.popupProfile, state.popupSchema) : 'default';
+      var popupSchema = FE.popupSchemaName ? FE.popupSchemaName(state.popupProfile, state.status.schemaId || state.popupSchema) : 'default';
       var cands = FE.popupCandidates(state.popupProfile, popupSchema, item.popupKey, status.shift);
       pkTitle += cands ? '（' + cands.length + ' 个候选）' : '（当前弹出菜单未定义该键）';
     }
@@ -4200,15 +4317,14 @@ function buildKeyEl(item, unit, opts) {  opts = opts || {};
    el.addEventListener('lostpointercapture', clearPressed);
 
 
-  if (!item.previewOnly) {
-    if (FE.markBatchKey) FE.markBatchKey(el, {layoutName: state.compiled && state.compiled.resolvedName || state.layoutName,
-      split: state.splitMode, location: {s:item.s,r:item.r,k:item.k}});
+  if (interactive) {
+    var target = {layoutName: state.compiled && state.compiled.resolvedName || state.layoutName,
+      split: !!(state.compiled && state.compiled.split), location: {s:item.s,r:item.r,k:item.k}};
+    if (FE.markBatchKey) FE.markBatchKey(el, target);
     el.addEventListener('click', function (e) {
       e.stopPropagation();
-      if (FE.handleBatchKeyClick && FE.handleBatchKeyClick({layoutName:state.compiled && state.compiled.resolvedName || state.layoutName,
-        split:state.splitMode,location:{s:item.s,r:item.r,k:item.k}}, e)) return;
-      if (FE.openKeyInspector) FE.openKeyInspector({ mode:'placement', layoutName:state.compiled && state.compiled.resolvedName || state.layoutName,
-        split:state.splitMode, location:{s:item.s,r:item.r,k:item.k} });
+      if (FE.handleBatchKeyClick && FE.handleBatchKeyClick(target, e)) return;
+      if (FE.openKeyInspector) FE.openKeyInspector(Object.assign({ mode:'placement' }, target));
       else if (FE.openKeyDialog) FE.openKeyDialog({mode:'placement',placement:item.placement,location:{s:item.s,r:item.r,k:item.k}});
     });
   }
@@ -4219,6 +4335,9 @@ function isSel(s, r, k) {
   var sel = state.sel;
   return !!sel && sel.s === s && sel.r === r && sel.k === k;
 }
+FE.previewKeyId = function (location) {
+  return 'preview-key-' + location.s + '-' + (location.r == null ? 'grid' : location.r) + '-' + location.k;
+};
 // The inspector uses the same compiler and key renderer as the full keyboard.
 FE.renderKeySample = function(host, placement, profile) {
   clearEl(host);
@@ -4263,7 +4382,7 @@ function textEditorNormalMetrics(profile) {
     }
   }
   if (!(bottomUnits > 0)) bottomUnits = fallback.bottomUnits;
-  return { frameUnits: frameUnits, bottomUnits: bottomUnits };
+  return { frameUnits: frameUnits, bottomUnits: bottomUnits, compiled: normal };
 }
 
 function textEditorFallbackCompiled() {
@@ -4292,15 +4411,13 @@ function textEditorPreviewData(compiled) {
   return valid ? { compiled: compiled, fallback: false } : { compiled: textEditorFallbackCompiled(), fallback: true };
 }
 
-function buildTextEditorPreview(host, compiled, unit) {
+function buildTextEditorPreview(host, compiled, unit, bounds, metrics) {
   var data = textEditorPreviewData(compiled);
-  var metrics = textEditorNormalMetrics(state.profile);
   state.textEditorPreviewFrameUnits = metrics.frameUnits;
-  var HK = FE.PREVIEW_HEIGHT_K || 1;
-  var framePx = Math.max(96, metrics.frameUnits * unit * HK);
+  var framePx = bounds.height;
   var topPx = FE.kbDp(4, unit);
   var minPadPx = Math.max(46, FE.kbDp(20, unit));
-  var wantedBottomPx = metrics.bottomUnits * unit * HK;
+  var wantedBottomPx = metrics.bottomUnits * bounds.perUnit;
   /* 极端的一行普通布局也不能把触控板压成 0；正常四行布局完全走 App 的底行比例。 */
   var bottomPx = Math.max(18, Math.min(wantedBottomPx, Math.max(18, framePx - topPx - minPadPx)));
   var frame = h('div', { class: 'kb-text-editor-frame' });
@@ -4357,10 +4474,10 @@ function buildTextEditorPreview(host, compiled, unit) {
   bottom.style.flexBasis = bottomPx + 'px';
   if (sourceRow) {
     var bottomRow = Object.assign({}, sourceRow, {
-      heightUnits: bottomPx / (unit * HK),
+      heightUnits: bottomPx / bounds.perUnit,
       width: null
     });
-    bottom.appendChild(buildRowsSection({ type: 'rows', rows: [bottomRow] }, unit));
+    bottom.appendChild(buildRowsSection({ type: 'rows', rows: [bottomRow] }, unit, bounds));
   }
   frame.appendChild(bottom);
   host.appendChild(frame);
@@ -4369,21 +4486,17 @@ function buildTextEditorPreview(host, compiled, unit) {
 }
 
 /* 以下三个 build* 都吃 FE.compileLayout 的编译产物（纯数据），不再自行解析引用。 */
-function buildRowsSection(compiledSection, unit) {
+function buildRowsSection(compiledSection, unit, frame) {
   var wrap = h('div', { class: 'kb-section' });
-  /* 手机高度比：预览宽不动，只拉高。unit 不动（字号/图标/提示全挂 unit 上，
-   * 动了字跟着变大，手机上字可没变大），只把行高换算乘系数。
-   * 系数 = 手机键盘高宽比 / 预览默认高宽比 = (0.31 × 20/9) / 0.5 ≈ 1.38。
-   * 31% 是竖屏键盘高度百分比（Foxy 设置），20:9 是手机屏长宽比。 */
-  var HK = FE.PREVIEW_HEIGHT_K || 1;
   compiledSection.rows.forEach(function (row) {
     var rowEl = h('div', { class: 'kb-row' });
     if (row.width != null) {
-      rowEl.style.width = (row.width * 100) + '%';
+      rowEl.style.width = row.width === 0 ? '1px' : (row.width * 100) + '%';
       rowEl.style.marginLeft = 'auto';
       rowEl.style.marginRight = 'auto';
     }
-    rowEl.style.height = Math.max(18, row.heightUnits * unit * HK) + 'px';
+    var rowHeight = row.heightUnits * frame.perUnit;
+    rowEl.style.height = rowHeight + 'px';
     /* 槽位对齐（与 App 同口径）：槽按 weight 分整行宽（行内无 gap），键在槽内
      * 左右各留半个间隙。不同键数的行同权重点边界精确重合；若间隙参与 flex
      * 分配，键数少的行每份权重会多分到像素，对不齐。间隙集中在 FE.ROW_GAP，
@@ -4401,15 +4514,16 @@ function buildRowsSection(compiledSection, unit) {
     var app = FE.keyAppearance();
     var gapH = FE.kbDp(app.gapHDp, unit);
     var gapV = FE.kbDp(app.gapVDp, unit);
-    row.keys.forEach(function (item, ki) {
+    var totalGrow = row.keys.reduce(function (sum, item) { return sum + item.grow; }, 0);
+    var rowWidth = frame.width * (row.width == null ? 1 : Math.min(row.width, 1));
+    row.keys.forEach(function (item) {
       var slot = h('div', { class: 'kb-slot' });
       slot.style.flexGrow = String(item.grow != null ? item.grow : 0);
       slot.style.flexBasis = '0';
       slot.style.minWidth = '0';
       var keyEl = buildKeyEl(item, unit, {
-        grow: 1, maxKeyHeight: item.maxKeyHeight,
-        /* 键面高已知（行高减去上下内缩），宽未知 → 只按高夹圆角 */
-        faceH: Math.max(0, Math.max(18, row.heightUnits * unit * HK) - 2 * gapV)
+        grow: 1, faceW: Math.max(0, (totalGrow ? rowWidth * item.grow / totalGrow : 0) - 2 * gapH),
+        faceH: Math.max(0, rowHeight - 2 * gapV)
       });
       keyEl.style.flexGrow = '1';
       if (gapH > 0) {
@@ -4442,8 +4556,8 @@ function buildRowsSection(compiledSection, unit) {
  * 用户设的间隙吃掉 —— 例如 5 列 numpad 设垂直 16dp 时想要 ~54px，却被压到 10px，
  * 于是"调大了却没变化"，与手机不符（用户会以为设置没生效）。
  * 判据改为「配置值是否真的会让格子退化」：总间隙超过可用尺寸一半时才算病态。 */
-FE.gridGaps = function (columns, rows, unit, totalUnits) {
-  var m = FE.gridMetrics(columns, rows, unit, totalUnits);
+FE.gridGaps = function (columns, rows, unit, totalUnits, frame) {
+  var m = FE.gridMetrics(columns, rows, unit, totalUnits, frame);
   var app = FE.keyAppearance();
   var wantCol = Math.max(0, FE.kbDp(app.gapHDp, unit) * 2);
   var wantRow = Math.max(0, FE.kbDp(app.gapVDp, unit) * 2);
@@ -4459,26 +4573,15 @@ FE.gridGaps = function (columns, rows, unit, totalUnits) {
   };
 };
 
-function buildGridSection(compiledSection, unit) {
+function buildGridSection(compiledSection, unit, frame) {
   var el = h('div', { class: 'kb-grid' });
   /* 大网格的关键修复：间距与字号都必须随格子尺寸走。
    * 固定 5px 间距 + 固定 18px 字号在 48 列/15 行时会让格子仅 3.7×9.7px，
    * 字比格子还高（18px vs 9.7px）→ 文字上下重叠、整块预览糊成一团。 */
-  var g = FE.gridGaps(compiledSection.columns, compiledSection.rows, unit, compiledSection.totalUnits);
+  var g = FE.gridGaps(compiledSection.columns, compiledSection.rows, unit, compiledSection.totalUnits, frame);
   var m = g.metrics;
   var colGap = g.colGap, rowGap = g.rowGap;
-  el.style.gap = colGap + 'px ' + rowGap + 'px';
-  /* ⭐ 首尾也要内缩（App 口径：`v40.setPadding(gapH, gapV, gapH, gapV)` +
-   * 背景 InsetDrawable 内缩，`v40.java:92-94`/`113-124`）。
-   *
-   * CSS `gap` 只作用于**相邻**格子之间，四边贴边 —— 少的是"每键四周内缩"这一半：
-   * 相邻可见间隙 = 2×gap（gap 已写成 2×配置值），而行的**首尾**键还该再内缩 gap。
-   * 所以给容器补一圈 gap/2 的 padding，正好等价：
-   *   首格左边距 = gap/2(容器) + gap/2(自身) = gap ← 与 App 的每键内缩一致。
-   * ⚠️ 必须配 box-sizing:border-box，否则 padding 会把高度撑出去、破坏
-   * "预览高度 = 布局单位数 × unit × 系数"这条与布局预览严格对齐的要求。 */
   el.style.boxSizing = 'border-box';
-  el.style.padding = (rowGap / 2) + 'px ' + (colGap / 2) + 'px';
   /* ⚠️ 两条轨道模板都经 FE.gridColTemplate / gridRowTemplate 产出 `minmax(0, …fr)`。
    * 直接用 `Nfr` 会被"折行文字"反向撑大（见两个函数的注释）：这正是用户反馈的
    * 「numpad 预览显示异常」—— 5 行里凡标签折行的那 4 行被撑成 2 倍高，
@@ -4489,25 +4592,26 @@ function buildGridSection(compiledSection, unit) {
    * 模板函数对不合规输入一律回落等分，避免任何路径漏掉校验。 */
   el.style.gridTemplateColumns = FE.gridColTemplate(compiledSection.columns);
   el.style.gridTemplateRows = FE.gridRowTemplate(compiledSection.rowHeights, compiledSection.rows);
-  el.style.height = Math.max(24, compiledSection.totalUnits * unit * (FE.PREVIEW_HEIGHT_K || 1)) + 'px';
-  /* 字号上限**按每个键自己的跨距**算：3×3 大键的可用面积是 1×1 小键的 9 倍，
-   * 若统一按 1×1 封顶，大键的字会小得离谱。取该键实际占位的较短边留出边距。
-   * ⚠️ 要扣掉容器那一圈 padding：真实可用宽 = contentW − 2×(colGap/2) − 跨距间的 gap。 */
-  var innerW = Math.max(0, m.contentW - colGap);
-  var innerH = Math.max(0, m.contentH - rowGap);
-  var cellW = (innerW - (m.columns - 1) * colGap) / Math.max(1, m.columns);
-  var cellH = (innerH - (m.rows - 1) * rowGap) / Math.max(1, m.rows);
+  el.style.height = m.contentH + 'px';
+  var cellW = m.contentW / m.columns;
+  var rowEnds = [0];
+  (compiledSection.rowHeights || []).forEach(function (height) { rowEnds.push(rowEnds[rowEnds.length - 1] + height); });
   (compiledSection.keys || []).forEach(function (item) {
+    if (!item) return;
     var cspan = Math.max(1, item.columnSpan || 1);
     var rspan = Math.max(1, item.rowSpan || 1);
-    var w = cellW * cspan + colGap * (cspan - 1);
-    var h = cellH * rspan + rowGap * (rspan - 1);
-    var fontCap = Math.max(3, Math.min(w, h) * 0.8);
+    var endRow = item.row + rspan;
+    var spanHeight = rowEnds[endRow] != null && rowEnds[item.row] != null
+      ? (rowEnds[endRow] - rowEnds[item.row]) * frame.perUnit : m.contentH * rspan / m.rows;
+    var w = Math.max(0, cellW * cspan - colGap);
+    var h = Math.max(0, spanHeight - rowGap);
+    var fontCap = g.colCapped || g.rowCapped ? Math.max(1, Math.min(w, h) * 0.8) : Infinity;
     /* 网格里键面尺寸已知（格子宽高 × 跨距）→ 圆角按短边夹住，
      * 与 App 的 clamp(…, min(faceW,faceH)/2) 同口径。 */
     var keyEl = buildKeyEl(item, unit, {
-      grow: '', maxKeyHeight: 1, fontCap: fontCap, faceW: w, faceH: h
+      grow: '', fontCap: fontCap, faceW: w, faceH: h
     });
+    keyEl.style.margin = (rowGap / 2) + 'px ' + (colGap / 2) + 'px';
     keyEl.style.gridColumn = (item.column + 1) + ' / span ' + cspan;
     keyEl.style.gridRow = (item.row + 1) + ' / span ' + rspan;
     keyEl.style.flexGrow = '';
@@ -4520,10 +4624,19 @@ function buildGridSection(compiledSection, unit) {
 /* #preview-toolbar 的节点引用（见 renderPreview 里的说明：符号面板分支会把它从文档里摘掉） */
 var toolbarHostRef = null;
 
-function renderCompiledInto(host, compiled, unit) {
+function finishPreviewSurface(host, toolbar) {
+  if (FE.applyThemeImages) FE.applyThemeImages(host, toolbar);
+  var menu = toolbar && toolbar.querySelector('.kbt-popup');
+  if (menu) {
+    var room = host.getBoundingClientRect().bottom - toolbar.getBoundingClientRect().bottom;
+    if (room > 0) menu.style.maxHeight = Math.floor(room) + 'px';
+  }
+}
+
+function renderCompiledInto(host, compiled, unit, frame) {
   (compiled.sections || []).forEach(function (sec) {
-    if (sec.type === 'rows') host.appendChild(buildRowsSection(sec, unit));
-    else if (sec.type === 'grid') host.appendChild(buildGridSection(sec, unit));
+    if (sec.type === 'rows') host.appendChild(buildRowsSection(sec, unit, frame));
+    else if (sec.type === 'grid') host.appendChild(buildGridSection(sec, unit, frame));
   });
 }
 
@@ -4539,7 +4652,10 @@ function renderPreview() {
    * details 展开 等路径都会直接调 renderPreview，若只在切页时同步，
    * 这些路径下就会出现「渲染的是符号面板、标题却写布局预览」的错配。幂等，重复调无害。 */
   syncPreviewPanelChrome();
-  renderPreviewOptionToggles();
+  FE.MODIFIERS.forEach(function (modifier) {
+    var lock = $('pt-lock-' + modifier.toLowerCase());
+    if (lock) lock.checked = !!(state.status.modifierLocks && state.status.modifierLocks[modifier]);
+  });
   /* 键盘上方的工具栏（toolbar-preview.js）：它是 **#preview-kb 的子节点**，
    * 也就是键盘面板的最上面一行（实机里工具栏与键面同底色同宽度，是同一块面板）。
    * ⚠️ clearEl(host) 会把它一起摘掉，所以这里要先取引用、清空后立刻挂回首位，
@@ -4551,27 +4667,25 @@ function renderPreview() {
   if (toolbarHost) toolbarHostRef = toolbarHost;
   clearEl(host);
   if (toolbarHost && toolbarHost.parentNode !== host) host.appendChild(toolbarHost);
-  /* **先画一次**：缺布局/缺 split 片段等提前 return 的分支也要让工具栏处在正确状态
-   * （显示或按符号页隐藏），否则那些分支会留着上一次的外壳。
-   * 下面 unit 确定后再画一次，让 chip 尺寸与键盘按键同一物理口径。 */
-  if (FE.renderPreviewToolbar && toolbarHost) {
-    FE.renderPreviewToolbar(toolbarHost, state.portraitW ? state.portraitW / 10 : null);
-  }
   /* 先清空编译产物：提前返回的分支若留着上一次的结果，
    * renderMeta 的键数统计与后续消费 state.compiled 的逻辑会读到过期数据。 */
   state.compiled = null;
   state.textEditorPreviewFallback = false;
   state.textEditorPreviewFrameUnits = null;
   var textEditorMode = state.layoutName === 'text_editor';
-  if (textEditorMode) {
+  if (textEditorMode && state.splitMode) {
     /* App 的 text_editor 不走 split 片段，但 ly0 填满父容器；保留网页「横屏」宽度预览。 */
     state.splitMode = false;
-    var textSplit = $('pt-split');
-    if (textSplit) textSplit.checked = false;
+    syncPreviewModeControls();
   }
+  var symbolMode = state.activeTab === 'tab-symbols' && typeof FE.renderSymbolPreview === 'function';
   host.className = 'kb ' + (state.theme === 'light' ? 'kb-light' : 'kb-dark') +
-    (((!textEditorMode && state.splitMode) || state.landscapeMode) ? ' kb-split' : '') +
-    (textEditorMode ? ' kb-text-editor' : '');
+    (textEditorMode && !symbolMode ? ' kb-text-editor' : '');
+  var portraitWidth = host.clientWidth;
+  if (portraitWidth > 0) state.portraitW = portraitWidth;
+  else if (state.portraitW == null) state.portraitW = 380;
+  var unit = state.portraitW / 10;
+  if (!symbolMode && (state.splitMode || state.landscapeMode)) host.classList.add('kb-split');
   /* 键盘容器底色（基线 §1.4）：主题给了就用主题的，否则清掉行内背景、
    * 回到 .kb-dark / .kb-light 的 CSS 底色。
    * key_border_enabled 为真 → altKeyboardColor，为假 → 回落 keyboardColor。
@@ -4587,14 +4701,7 @@ function renderPreview() {
    * App 端符号面板（`ly`）是**整块替换键盘区域**的横排面板，不是弹层
    * （foxy-render-spec.md §8）。所以这里不是"在键盘上加一层"，而是**改渲染分支**。
    * 只认 state.activeTab —— activateTab 会先切状态再重渲染，故不会有中间态。 */
-  if (state.activeTab === 'tab-symbols' && FE.renderSymbolPreview) {
-    /* 面板与键盘同尺度：用同一个 unit 口径（portraitW/10），
-     * 保证符号格子与键盘按键的物理大小可比（见 symbol-preview.js 的 dp 换算）。 */
-    host.className = 'kb ' + (state.theme === 'light' ? 'kb-light' : 'kb-dark');
-    /* 符号页也按当前可见宽度重算单位，否则桌面缩到手机后仍沿用桌面字号和格高。 */
-    var symbolWidth = host.clientWidth;
-    if (symbolWidth > 0) state.portraitW = symbolWidth;
-    else if (state.portraitW == null) state.portraitW = 380;
+  if (symbolMode) {
     if (!kbCss) host.style.background = '';
     /* **面板尺寸强制与布局预览相同**（用户明确要求）：
      * 高度取"常规布局的总单位数 × unit × 高度系数"，正是布局预览里各区段高度之和。
@@ -4602,13 +4709,12 @@ function renderPreview() {
      * "它在真机那块屏幕上会不会挤"，尺寸若不同就失去意义。
      * ⚠️ 用**常规**布局的 units（不看 splitMode/landscapeMode）：符号面板与
      * 分体无关，宽模式在符号页也不该被继承（本分支的 className 已不含 kb-split）。 */
-    var symUnits = 0;
-    var symL = curLayout();
-    if (symL) symUnits = FE.layoutHeightUnits(symL);
+    var symCompiled = FE.compileLayout(state.profile, state.layoutName, { status: state.status });
+    var symFrame = FE.previewGeometry(symCompiled, unit, state.portraitW, false, state.previewHeightPct);
     var symRes = FE.renderSymbolPreview(host, {
-      unit: state.portraitW / 10,
-      units: symUnits,
-      heightK: FE.PREVIEW_HEIGHT_K
+      unit: unit,
+      units: 1,
+      heightK: (symFrame.height + symFrame.bottom) / unit
     });
     /* 符号面板上方**照样有工具栏**（用户口径：实机打开符号面板时工具栏不会消失）。
      * renderSymbolPreview 内部会 clearEl(host)，所以画完要把工具栏节点插回首位并重画一次，
@@ -4616,7 +4722,7 @@ function renderPreview() {
      * 面板高度是 units × unit × HK，和布局预览的区段总高同一口径，所以总高度也一致。 */
     if (toolbarHost) {
       if (host.firstChild !== toolbarHost) host.insertBefore(toolbarHost, host.firstChild || null);
-      if (FE.renderPreviewToolbar) FE.renderPreviewToolbar(toolbarHost, state.portraitW / 10);
+      if (FE.renderPreviewToolbar) FE.renderPreviewToolbar(toolbarHost, unit);
     }
     state.compiled = null;
     if (symRes) {
@@ -4624,6 +4730,7 @@ function renderPreview() {
     } else {
       renderMeta();
     }
+    finishPreviewSurface(host, toolbarHost);
     return;
   }
   /* 同一套配色变量也挂给编辑区/弹出菜单宿主的祖先，供 .row-block / .gedit-wrap
@@ -4632,54 +4739,42 @@ function renderPreview() {
   [$('layout-sections'), $('popup-keys')].forEach(function (n) {
     applyKeyboardCssVars(n, kbCss);
   });
+  if (FE.renderPreviewToolbar && toolbarHost) FE.renderPreviewToolbar(toolbarHost, unit);
   var L = curLayout();
   if (!L) {
     host.appendChild(h('div', { class: 'kb-empty' }, '当前没有布局，请在“布局编辑”中添加。'));
     renderMeta();
     return;
   }
-  if (!textEditorMode && state.splitMode && !isPlainObject(L.split)) {
-    host.appendChild(h('div', { class: 'kb-empty' },
-      '布局 “' + state.layoutName + '” 没有分体（split）片段。',
-      h('div', { class: 'status' }, '在“布局编辑”底部的区段工具栏切换到「分体布局」并生成片段。')));
-    renderMeta();
-    return;
-  }
-  var rawW = host.clientWidth;
-  var W = rawW || 380;
-  // 分体/横屏 = 宽键盘：容器本身已放宽（kb-split），按键靠 flex 自动拉宽；
-  // 这里只求一个"竖屏口径"的 unit（行高、字号、提示全用它），几何自然不动。
-  // 注意：.kb 的 max-width 不能加 transition，否则切回竖屏那一帧量到的还是
-  // 收缩中的宽值，portraitW 被污染后字和行高一起变大。另这里只在真实可见
-  // （rawW>0）时记忆竖屏宽度，避免隐藏面板时的 0/回退值污染。
-  var wide = state.landscapeMode || (!textEditorMode && state.splitMode);
-  if (!wide) {
-    if (rawW > 0) state.portraitW = rawW;
-    else if (state.portraitW == null) state.portraitW = 380;
-  } else if (state.portraitW == null) {
-    // 首次打开就处在宽模式（草稿恢复）：宽容器约是竖屏 2 倍，反推回去。
-    // 注意只做这一次：不能每帧都 W/2，否则窗口/面板每次重排都会抖。
-    state.portraitW = W / 2;
-  }
-  var unit = state.portraitW / 10;
-  /* unit 定稿后重画工具栏：chip 的行高/圆角/间距/字号全部由 unit 换算（FE.kbDp），
-   * 与按键同一把尺子 —— 否则窗口变形时工具栏与键盘会大小脱节。 */
-  if (FE.renderPreviewToolbar && toolbarHost) FE.renderPreviewToolbar(toolbarHost, unit);
+  var width = host.clientWidth || state.portraitW;
   /* 一次性编译：引用解析与手势摘要在编译期完成，渲染只读结果 */
-  var compiled = FE.compileLayout(FE.editPreviewProfile ? FE.editPreviewProfile() : state.profile, state.layoutName, {
-    split: !textEditorMode && state.splitMode, status: state.status
+  var previewProfile = FE.editPreviewProfile ? FE.editPreviewProfile() : state.profile;
+  var compiled = FE.compileLayout(previewProfile, state.layoutName, {
+    split: !textEditorMode && state.splitMode, status: state.status, validation: previewProfile === state.profile ? state.validation : null
   });
   state.compiled = compiled;
+  renderPreviewOptionToggles(compiled);
+  var normalMetrics = textEditorMode ? textEditorNormalMetrics(previewProfile) : null;
+  var bounds = FE.previewGeometry(normalMetrics ? normalMetrics.compiled : compiled, unit, width, state.landscapeMode, state.previewHeightPct);
+  var keyArea = h('div', { class: 'kb-key-area', style: { padding: '0 ' + bounds.side + 'px ' + bounds.bottom + 'px' } });
+  host.appendChild(keyArea);
+  var heightControl = $('pt-height'), heightLabel = $('pt-height-val');
+  if (heightControl) {
+    heightControl.disabled = bounds.hasHeight;
+    heightControl.value = String(Math.round(bounds.percent));
+  }
+  if (heightLabel) heightLabel.textContent = (Math.round(bounds.percent * 100) / 100) + '%' + (bounds.hasHeight ? '（布局指定）' : '');
   if (textEditorMode) {
-    state.compiled = buildTextEditorPreview(host, compiled, unit);
+    state.compiled = buildTextEditorPreview(keyArea, compiled, unit, bounds, normalMetrics);
   } else {
-    renderCompiledInto(host, compiled, unit);
+    renderCompiledInto(keyArea, compiled, unit, bounds);
   }
   if (!state.compiled.sections.length) {
     host.appendChild(h('div', { class: 'kb-empty' },
       state.splitMode ? '分体片段没有区段。' : '布局没有区段。'));
   }
   renderMeta();
+  finishPreviewSurface(host, toolbarHost);
   if (FE.refreshInspectorSample) FE.refreshInspectorSample();
 }
 
@@ -4689,23 +4784,18 @@ function renderMeta() {
   var L = curLayout();
   var parts = [];
   if (state.layoutName) {
-    var resolvedName = FE.resolvePreviewLayout(state.profile, state.layoutName, state.status);
+    var resolvedName = state.compiled ? state.compiled.resolvedName : FE.resolvePreviewLayout(state.profile, state.layoutName, state.status);
+    L = state.profile.layouts[resolvedName] || L;
     parts.push(h('b', null, state.layoutName));
-    if (resolvedName !== state.layoutName) parts.push(' → 实际渲染 ' + resolvedName + '（状态变体）');
-    if (state.splitMode) {
+    if (resolvedName !== state.layoutName) parts.push(' → 实际渲染 ' + resolvedName + '（方案或状态变体）');
+    if (state.splitMode && state.compiled && state.compiled.split) {
       parts.push(h('span', { class: 'st-split' }, ' · 分体 split'));
-      var hasSplit = L && isPlainObject(L.split);
-      if (!hasSplit) {
-        parts.push(h('span', { class: 'st-warn' }, ' · 无分体片段（回退渲染提示）'));
-        meta.appendChild(h('span', null, parts));
-        appendValidationDetails(meta);
-        return;
-      }
-      var usN = FE.layoutHeightUnits(L), usS = FE.layoutHeightUnits(L.split);
+      var usN = FE.layoutHeightUnits(L, scopeFrom(state.profile), state.status), usS = state.compiled.totalUnits;
       parts.push(' · 高度 ' + (Math.round(usS * 100) / 100) + ' 单位（常规 ' + (Math.round(usN * 100) / 100) + '）');
     } else {
+      if (state.splitMode) parts.push(h('span', { class: 'st-warn' }, ' · 没有可用的分体片段，显示常规布局'));
       var metaHeightUnits = (state.layoutName === 'text_editor' && state.textEditorPreviewFrameUnits > 0)
-        ? state.textEditorPreviewFrameUnits : FE.layoutHeightUnits(L);
+        ? state.textEditorPreviewFrameUnits : (state.compiled ? state.compiled.totalUnits : FE.layoutHeightUnits(L));
       parts.push(' · 高度 ' + (Math.round(metaHeightUnits * 100) / 100) + ' 单位');
       /* 横屏预览：明确写出来，否则用户会以为"怎么键忽然变宽了/是不是切了分体"。
        * 强调**仍是常规布局**，与「分体」复选（会切到 split 片段）区分开。 */
@@ -5043,20 +5133,27 @@ var LAYOUT_PADDING_INPUTS = [
   ['bottomPaddingLandscapeDp', 'ls-pad-bottom-landscape']
 ];
 
+function geometryFragment(layout) {
+  return layout && (!state.splitMode ? layout : (isPlainObject(layout.split) ? layout.split : null));
+}
 function renderLayoutSettings() {
   var L = curLayout();
-  var hp = $('ls-height-p'), hl = $('ls-height-landscape');
-  var ov = (L && isPlainObject(L.override)) ? L.override : {};
-  if (hp && document.activeElement !== hp) {
-    hp.value = ov.keyboardHeightPercent != null ? String(Math.round(ov.keyboardHeightPercent * 100)) : '';
+  var fragment = geometryFragment(L), ov = (fragment && isPlainObject(fragment.override)) ? fragment.override : {};
+  var base = (state.splitMode && L && isPlainObject(L.override)) ? L.override : {};
+  var scopeLabel = $('ls-geometry-scope');
+  if (scopeLabel) scopeLabel.textContent = !state.splitMode ? '编辑常规布局的高度与边距' : (fragment ? '编辑分体片段；空值继承常规布局' : '请先创建分体片段，再编辑它的高度与边距');
+  function syncGeometry(field, id, percent) {
+    var input = $(id);
+    if (!input) return;
+    function shown(value) { return percent ? String(Math.round(value * 100)) : String(value); }
+    input.disabled = !fragment;
+    input.placeholder = base[field] != null ? '继承 ' + shown(base[field]) : '跟随全局';
+    if (document.activeElement !== input) input.value = ov[field] != null ? shown(ov[field]) : '';
   }
-  if (hl && document.activeElement !== hl) {
-    hl.value = ov.keyboardHeightPercentLandscape != null ? String(Math.round(ov.keyboardHeightPercentLandscape * 100)) : '';
-  }
+  syncGeometry('keyboardHeightPercent','ls-height-p',true);
+  syncGeometry('keyboardHeightPercentLandscape','ls-height-landscape',true);
   LAYOUT_PADDING_INPUTS.forEach(function (pair) {
-    var inp = $(pair[1]);
-    if (!inp || document.activeElement === inp) return;
-    inp.value = ov[pair[0]] != null ? String(ov[pair[0]]) : '';
+    syncGeometry(pair[0],pair[1],false);
   });
 
   /* 布局变体 */
@@ -5138,7 +5235,6 @@ function renderSectionsEditor() {
   function setSplitMode(v) {
     FE.setSplitMode(v);
     state.sel = null;
-    var sp = $('pt-split'); if (sp) sp.checked = v;   // 同步预览工具栏的「分体」复选框，使其跟随布局编辑的常规/分体切换
     renderAll();
     requestAnimationFrame(function () { renderPreview(); });
   }
@@ -5171,7 +5267,8 @@ function renderSectionsEditor() {
     }, '空白片段'));
   }
   if (state.splitMode && hasSplit) {
-    var usN = FE.layoutHeightUnits(L), usS = FE.layoutHeightUnits(L.split);
+    var editScope = scopeFrom(state.profile);
+    var usN = FE.layoutHeightUnits(L, editScope, state.status), usS = FE.layoutHeightUnits(L.split, editScope, state.status);
     banner.appendChild(h('span', {
       class: 'status' + (Math.abs(usN - usS) > 0.01 ? ' warn' : '')
     }, '高度 ' + (Math.round(usS * 100) / 100) + ' / 常规 ' + (Math.round(usN * 100) / 100) + ' 单位'));
@@ -6805,14 +6902,18 @@ function readFileText(file) {
 
 /* 把识别结果装入编辑器：合并共享定义 → 自包含 profile → 自动关联弹出菜单 */
 function loadFromFolderPlan(plan, layoutPath) {
-  var resources = FE.resourcesForLayout(plan, layoutPath || (plan.layouts[0] && plan.layouts[0].path));
-  var defsPath = resources.definitionsList.some(function (entry) { return entry.path === state.folderDefsPath; }) ? state.folderDefsPath : null;
-  var built = FE.buildProfileFromPlan(plan, layoutPath, defsPath);
+  var built = FE.buildProfileFromPlan(plan, layoutPath, plan === state.folderPlan ? state.folderDefsPath : null);
   if (!built) { setOpStatus('该文件夹里没有可用的布局文件', 'error'); return false; }
+  var match = built.popupMatch, popup = match && match.entry;
+  if (match && plan === state.folderPlan && state.folderLayoutPath === built.entry.path) {
+    var previous = match.candidates.find(function (candidate) { return candidate.entry.path === state.folderPopupPath; });
+    if (previous) popup = previous.entry;
+  }
   state.popupProfile = null;
-  /* 先关联弹出菜单（它内部会渲染一次），随后用新布局再渲染一次 */
-  if (built.popupMatch && built.popupMatch.covered > 0 && FE.loadPopupProfileText) {
-    FE.loadPopupProfileText(built.popupMatch.entry.text, built.popupMatch.entry.name);
+  state.folderPopupPath = null;
+  if (FE.loadPopupProfileText) {
+    FE.loadPopupProfileText(popup ? popup.text : '{"schemas":{"default":{}}}', popup ? popup.name : 'popups.json',
+      { deferChange: true, folderPath: popup && popup.path });
   }
   state.profile = FE.normalizeProfile(built.profile);
   if (FE.resetBatchEditor) FE.resetBatchEditor();
@@ -6825,7 +6926,7 @@ function loadFromFolderPlan(plan, layoutPath) {
   state.layoutName = state.profile.layouts['default'] ? 'default'
     : (Object.keys(state.profile.layouts)[0] || null);
   state.sel = null;
-  state.folderResources = FE.applyPackageResources ? FE.applyPackageResources(resources) : null;
+  state.folderResources = FE.applyPackageResources ? FE.applyPackageResources(built.resources) : null;
   state.history = [];
   state.future = [];
   afterChange();
@@ -6845,7 +6946,15 @@ function renderFolderOps() {
   if (hintTxt) { clearEl(hintTxt); if (state.folderHint) hintTxt.append(state.folderHint); }
   if (!box || !sel) return;
   var plan = state.folderPlan;
-  if (!plan || !plan.layouts.length || !FE.resourcesForLayout || !FE.buildProfileFromPlan) { box.hidden = true; if (rep) clearEl(rep); return; }
+  var defsSel = $('op-folder-defs'), defsRow = $('op-folder-defs-row');
+  var popupSel = $('op-folder-popup'), popupRow = $('op-folder-popup-row');
+  if (!plan || !plan.layouts.length || !FE.buildProfileFromPlan) {
+    box.hidden = true;
+    if (defsRow) defsRow.hidden = true;
+    if (popupRow) popupRow.hidden = true;
+    if (rep) clearEl(rep);
+    return;
+  }
   box.hidden = false;
   clearEl(sel);
   plan.layouts.forEach(function (it) {
@@ -6854,21 +6963,33 @@ function renderFolderOps() {
   sel.value = state.folderLayoutPath || (plan.layouts[0] && plan.layouts[0].path) || '';
   /* 共享定义多 profile 时给一个下拉：frontend/definitions/*.json 各自是一份 profile，
    * 与布局 profile 的选择器相互独立（见 SKILL.md）。只有一份时整行隐藏。 */
-  var defsSel = $('op-folder-defs'), defsRow = $('op-folder-defs-row');
+  var built = FE.buildProfileFromPlan(plan, state.folderLayoutPath, state.folderDefsPath);
   if (defsSel && defsRow) {
-    var dl = FE.resourcesForLayout(plan, state.folderLayoutPath).definitionsList;
+    var dl = built.resources.definitionsList;
     defsRow.hidden = dl.length <= 1;
     clearEl(defsSel);
     dl.forEach(function (it) { defsSel.appendChild(h('option', { value: it.path }, it.path)); });
-    defsSel.value = state.folderDefsPath || (plan.definitions && plan.definitions.path) || '';
+    defsSel.value = built.definitions ? built.definitions.path : '';
+  }
+  var match = built.popupMatch, candidates = match ? match.candidates : [];
+  var selected = candidates.find(function (candidate) { return candidate.entry.path === state.folderPopupPath; });
+  if (popupSel && popupRow) {
+    popupRow.hidden = !candidates.length || (candidates.length === 1 && !!selected);
+    clearEl(popupSel);
+    popupSel.appendChild(h('option', { value: '', disabled: true }, '尚未选用包内弹出菜单'));
+    candidates.forEach(function (candidate) {
+      popupSel.appendChild(h('option', { value: candidate.entry.path }, candidate.entry.path + '（' + candidate.covered + '/' + match.total + '）'));
+    });
+    popupSel.value = selected ? selected.entry.path : '';
   }
   if (!rep) return;
   clearEl(rep);
-  rep.className = 'status ' + (plan.errors.length ? 'warn' : 'ok');
-  var built = FE.buildProfileFromPlan(plan, state.folderLayoutPath, state.folderDefsPath);
+  rep.className = 'status ' + (plan.errors.length || (match && (!selected || selected.missing.length)) ? 'warn' : 'ok');
   var parts = [FE.describePlan(plan)];
   if (state.folderToolbar) parts.push('工具栏 ' + state.folderToolbar.path + '（' + state.folderToolbar.count + ' 个图标）');
   if (state.folderResources && state.folderResources.theme.path) parts.push('配色 ' + state.folderResources.theme.path);
+  if (built.definitions) parts.push('当前布局使用共享定义 ' + built.definitions.path);
+  else if (plan.definitions) parts.push('当前布局未使用共享定义');
   if (built && built.report.keys.length) {
     parts.push('并入共享键 ' + built.report.keys.length +
       (built.report.overridden.length ? '（本地覆盖 ' + built.report.overridden.length + '）' : ''));
@@ -6876,20 +6997,22 @@ function renderFolderOps() {
   if (built && built.report.macros.length) parts.push('宏 ' + built.report.macros.length + ' 个');
   if (built && built.report.icons && built.report.icons.length) parts.push('共享图标 ' + built.report.icons.length + ' 个');
   if (built && built.functionIcons.imported.length) parts.push('功能键 SVG ' + built.functionIcons.imported.length + ' 个');
-  if (built && built.popupMatch && built.popupMatch.covered > 0) {
-    parts.push('弹出菜单 ' + built.popupMatch.entry.name + '（覆盖 ' +
-      built.popupMatch.covered + '/' + built.popupMatch.total + ' 个 popupKey）');
+  if (selected) {
+    parts.push('弹出菜单 ' + selected.entry.path + '（覆盖 ' + selected.covered + '/' + match.total + ' 个 popupKey）');
   }
-  rep.append('✓ ' + parts.join(' · '));
+  rep.append((rep.className === 'status warn' ? '⚠ ' : '✓ ') + parts.join(' · '));
   if (built && built.functionIcons) {
     built.functionIcons.imported.concat(built.functionIcons.bindings).forEach(function (binding) {
       rep.append(h('div', { class: 'dim' }, binding.name + ' ← ' + binding.path));
     });
     built.functionIcons.warnings.forEach(function (warning) { rep.append(h('div', { class: 'st-warn' }, warning)); });
   }
-  if (built && built.popupMatch && built.popupMatch.missing.length) {
-    rep.append(h('div', { class: 'st-warn' },
-      '弹出菜单里缺少这些 popupKey：' + built.popupMatch.missing.join('、')));
+  if (match && !selected && candidates.length) {
+    rep.append(h('div', { class: 'st-warn' }, !match.entry ? '多份弹出菜单同样匹配，未自动载入；请在「包内弹出菜单」中选择。' : '当前未选用包内弹出菜单。'));
+  }
+  if (match && !candidates.length) rep.append(h('div', { class: 'st-warn' }, '包内未找到可匹配的弹出菜单：' + match.missing.join('、')));
+  if (selected && selected.missing.length) {
+    rep.append(h('div', { class: 'st-warn' }, '弹出菜单里缺少这些 popupKey：' + selected.missing.join('、')));
   }
   plan.errors.forEach(function (e) { rep.append(h('div', { class: 'st-warn' }, '· ' + e)); });
   plan.warnings.forEach(function (w) { rep.append(h('div', { class: 'st-warn' }, '· ' + w)); });
@@ -6905,16 +7028,19 @@ FE.renderFolderOps = renderFolderOps;
  * 顶部工具栏 / 标签页 / 事件绑定
  * ================================================================ */
 function initTabs() {
-  document.querySelectorAll('.tab').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      activateTab(btn.dataset.tab);
-      var ta = $('json-editor');
-      if (ta) {
-        // 布局类各页（布局编辑/按键定义/动作与宏）与布局 JSON 上下文联动；
-        // 弹出菜单是独立文档，不联动。
-        if (btn.dataset.tab === 'tab-layout' || btn.dataset.tab === 'tab-keys' ||
-          btn.dataset.tab === 'tab-actions') renderJsonTab();
-      }
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.tabs .tab'));
+  tabs.forEach(function (btn, index) {
+    btn.addEventListener('click', function () { activateTab(btn.dataset.tab, true); });
+    btn.addEventListener('keydown', function (event) {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      var next;
+      if (event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+      else if (event.key === 'ArrowLeft') next = (index + tabs.length - 1) % tabs.length;
+      else if (event.key === 'Home') next = 0;
+      else if (event.key === 'End') next = tabs.length - 1;
+      else return;
+      event.preventDefault();
+      tabs[next].click();
     });
   });
 }
@@ -7001,7 +7127,7 @@ function initToolbar() {
       /* 两种切换都要跟着改名：只改 switch_layout 会让 switch_layout_once 的引用
        * 指向一个已经不存在的旧名字，保存后变成"目标不存在"的错误。 */
       walkAllActions(function (a) {
-        if (a && (a.type === 'switch_layout' || a.type === 'switch_layout_once') && a.layout === old) a.layout = name;
+        if (a && typeof a.type === 'string' && ['switch_layout', 'switch_layout_once'].indexOf(a.type.toLowerCase()) >= 0 && a.layout === old) a.layout = name;
       });
       state.layoutName = name;
     });
@@ -7075,11 +7201,16 @@ function initToolbar() {
     if (!tb || !FE.toolbarModelFromFile || !FE.toolbarStoreFromDoc) return null;
     var model = FE.toolbarModelFromFile(tb.data);
     if (!model) return null;
-    var bag = {};
+    var bag = Object.create(null);
     Object.keys(model.icons).forEach(function (id) {
-      var it = model.icons[id], icon = FE.iconMarkupFromPayload(it.icon), active = FE.iconMarkupFromPayload(it.activeIcon);
-      if (icon || active) bag[id] = { icon: icon, activeIcon: active };
+      var fields = {};
+      FE.TOOLBAR_ICON_FIELDS.forEach(function (field) {
+        var markup = FE.iconMarkupFromPayload(model.icons[id][field]);
+        if (markup) fields[field] = markup;
+      });
+      if (Object.keys(fields).length) bag[id] = fields;
     });
+    state.toolbarJsonDraft = null;
     state.toolbarConfig = model.config; state.toolbarLabels = model.labels; state.toolbarIcons = bag;
     state.toolbarRaw = FE.toolbarStoreFromDoc(tb.data, tb.name);
     state.folderToolbar = { name: tb.name, path: tb.path, count: Object.keys(bag).length, unknownIds: model.unknownIds };
@@ -7098,7 +7229,7 @@ function initToolbar() {
       if (cls.kind !== 'toolbar' || !FE.toolbarModelFromFile(cls.data)) return false;
       entry = { data: cls.data, name: en.name || 'toolbar.json', path: en.path || en.name }; return true;
     });
-    if (!entry) return { ok: false, message: '没有识别到有效工具栏文档（需要 toolbars.main 或 expanded 数组）' };
+    if (!entry) return { ok: false, message: '没有识别到有效的 Foxy 工具栏文档' };
     var report;
     mutate(function () { report = installToolbarEntry(entry); });
     return { ok: true, count: report.count, unknownIds: report.unknownIds, message: '' };
@@ -7109,6 +7240,12 @@ function initToolbar() {
   function applyAssetsFromPlan(plan) {
     var out = { fonts: 0, images: 0, warnings: [] };
     var assets = (plan && plan.assets) || [];
+    if (FE.setThemeImageFiles) {
+      var theme = ((plan && plan.themes) || [])[0];
+      var path = theme && theme.path || '';
+      var directory = path.split('/').slice(0, -1).join('/');
+      FE.setThemeImageFiles(theme ? (plan.themeImageAssets || assets) : [], directory);
+    }
     var fonts = assets.filter(function (a) { return /^\.(otf|ttf|ttc|otc)$/i.test(a.ext); });
     out.images = assets.filter(function (a) { return /^\.(svg|jpg|jpeg|png|webp|gif)$/i.test(a.ext); }).length;
     if (FE.clearSymbolFont) FE.clearSymbolFont();
@@ -7156,6 +7293,7 @@ function initToolbar() {
   }
   FE.applySvgAssetsFromPlan = applySvgAssetsFromPlan;
   FE.applyPackageResources = function (resources) {
+    state.toolbarJsonDraft = null;
     state.toolbarRaw = null; state.toolbarConfig = null; state.toolbarLabels = null; state.toolbarIcons = null; state.folderToolbar = null;
     state.themeProfile = null; state.themeFileName = 'theme.json';
     if (FE.resetToolbarPreviewState) FE.resetToolbarPreviewState();
@@ -7193,8 +7331,7 @@ function initToolbar() {
     var missing = state.validation.issues.filter(function (issue) { return issue.code === 'unknown-icon'; }).length;
     if (missing) extra += ' · ' + missing + ' 处图标引用缺定义（见校验详情）';
     setOpStatus('已识别布局包：载入 ' + pick.path + note + ' —— ' + FE.describePlan(plan) + extra, missing ? 'warn' : 'ok');
-    setJsonStatus('✓ 已导入 ' + pick.name + '（已合并共享定义' +
-      (state.folderDefsPath ? ' ' + state.folderDefsPath : '') + '）', 'ok');
+    setJsonStatus('✓ 已导入 ' + pick.name + (state.folderDefsPath ? '（已合并共享定义 ' + state.folderDefsPath + '）' : ''), 'ok');
     return true;
   }
 
@@ -7303,8 +7440,7 @@ function initToolbar() {
       }
 
       var rep = FE.inspectJsonText(text);
-      if (applyProfileText(text)) {
-        state.fileName = file.name;
+      if (applyProfileText(text, { fileName: file.name })) {
         if (rep.total) {
           /* 文件有问题但可自动修复：明确告知修了什么 */
           setOpStatus('已导入 ' + file.name + '：检测到并自动修复 ' + rep.total + ' 处问题 —— ' + formatIssueList(rep.issues), 'warn');
@@ -7358,6 +7494,18 @@ function initToolbar() {
     if (!loadFromFolderPlan(state.folderPlan, state.folderLayoutPath)) return;
     setOpStatus('已改用共享定义 ' + (state.folderDefsPath || '（无）'), 'ok');
   });
+  var folderPopup = $('op-folder-popup');
+  if (folderPopup) folderPopup.addEventListener('change', async function () {
+    var path = this.value, plan = state.folderPlan, layout = state.folderLayoutPath;
+    this.value = state.folderPopupPath || '';
+    if (!path || !plan || !FE.loadPopupProfileText) return;
+    if (FE.readPopupJsonDraft && FE.readPopupJsonDraft() != null && !await FE.uiConfirm('切换后会替换尚未应用的弹出菜单 JSON。要继续吗？',
+      { title: '切换包内弹出菜单', okLabel: '替换草稿' })) return;
+    if (state.folderPlan !== plan || state.folderLayoutPath !== layout) return;
+    var built = FE.buildProfileFromPlan(plan, layout, state.folderDefsPath);
+    var candidate = built.popupMatch && built.popupMatch.candidates.find(function (item) { return item.entry.path === path; });
+    if (candidate) FE.loadPopupProfileText(candidate.entry.text, candidate.entry.name, { folderPath: path });
+  });
   $('op-export').addEventListener('click', function () {
     function run(){var res=exportLayoutText();downloadJson(res.text,state.fileName||'foxy-layout.json');if(FE.noteFileExport)FE.noteFileExport('layout');setOpStatus('已生成下载：'+(state.fileName||'foxy-layout.json'),'ok');}
     if(FE.guardLayoutExport)FE.guardLayoutExport(run);else run();
@@ -7377,7 +7525,7 @@ function initToolbar() {
    * 用白名单（kind === 'layout'）而不是黑名单：将来再加文档类型时，
    * 默认就"不会被误列进来"，比逐个排除更安全。 */
   var ex = $('op-example');
-  ex.appendChild(h('option', { value: '__builtin__' }, '内置默认布局（layout-variant）'));
+  ex.appendChild(h('option', { value: '__builtin__' }, 'Foxy 内置默认布局'));
   if (FE.EXAMPLE_META) {
     Object.keys(FE.EXAMPLE_META).sort().forEach(function (n) {
       if (FE.EXAMPLE_META[n].kind !== 'layout') return;
@@ -7395,8 +7543,7 @@ function initToolbar() {
     if (v !== '__builtin__' && FE.EXAMPLE_META && FE.EXAMPLE_META[v] && FE.EXAMPLE_META[v].kind === 'popup') {
       if (FE.loadPopupProfileText && FE.loadPopupProfileText(text, v)) return;
     }
-    if (applyProfileText(text)) {
-      state.fileName = (v === '__builtin__') ? 'layout-variant.json' : v;
+    if (applyProfileText(text, { fileName: v === '__builtin__' ? 'default.json' : v })) {
       setOpStatus('已加载示例 ' + state.fileName, 'ok');
     }
   });
@@ -7493,7 +7640,7 @@ function initToolbar() {
   function bindHeightInput(inp, field) {
     inp.addEventListener('change', function () {
       mutate(function () {
-        var l = curLayout();
+        var l = geometryFragment(curLayout());
         if (!l) return;
         var txt = inp.value.trim();
         if (txt === '') {
@@ -7515,7 +7662,7 @@ function initToolbar() {
   function bindPaddingInput(inp, field) {
     inp.addEventListener('change', function () {
       mutate(function () {
-        var l = curLayout();
+        var l = geometryFragment(curLayout());
         if (!l) return;
         var txt = inp.value.trim();
         if (txt === '') {
@@ -7632,11 +7779,30 @@ function initToolbar() {
       var on = !!this.checked;
       if (!state.status.modifiers) state.status.modifiers = {};
       state.status.modifiers[m] = on;
+      if (!on && state.status.modifierLocks) delete state.status.modifierLocks[m];
       if (m === 'SHIFT') state.status.shift = on;
       renderPreview();
     });
+    var lock = $('pt-lock-' + m.toLowerCase());
+    if (lock) lock.addEventListener('change', function () {
+      if (!state.status.modifierLocks) state.status.modifierLocks = {};
+      if (this.checked) {
+        state.status.modifierLocks[m] = true;
+        if (!state.status.modifiers) state.status.modifiers = {};
+        state.status.modifiers[m] = el.checked = true;
+        if (m === 'SHIFT') state.status.shift = true;
+      } else delete state.status.modifierLocks[m];
+      autosave(); renderPreview();
+    });
   });
   $('pt-composing').addEventListener('change', function () { state.status.composing = this.checked; renderPreview(); });
+  if ($('pt-clear-states')) $('pt-clear-states').addEventListener('click', function () {
+    Object.assign(state.status, NEUTRAL_STATUS, {shift:false, options:{}, modifiers:{}, modifierLocks:{}});
+    ['composing', 'ascii', 'disabled'].concat(FE.MODIFIERS.map(function (name) { return name.toLowerCase(); })).forEach(function (name) {
+      var input = $('pt-' + name); if (input) input.checked = false;
+    });
+    renderPreview(); autosave();
+  });
   $('pt-ascii').addEventListener('change', function () { state.status.ascii_mode = this.checked; renderPreview(); });
   $('pt-disabled') && $('pt-disabled').addEventListener('change', function () { state.status.disabled = this.checked; renderPreview(); });
   /* 深浅键盘：**与主题页的槽位（light/dark）是同一个状态**，双向联动。
@@ -7659,13 +7825,14 @@ function initToolbar() {
     if (FE.syncThemeSlotUI) FE.syncThemeSlotUI();
     autosave();
   });
-  $('pt-status-text').addEventListener('input', function () { state.statusSample = this.value; renderPreview(); });
+  $('pt-schema-id').addEventListener('input', function () { state.status.schemaId = this.value; renderPreview(); });
+  $('pt-status-text').addEventListener('input', function () { state.status.schemaName = state.statusSample = this.value; renderPreview(); });
   /* 高度比滑杆：百分比 → 系数 → 只重渲染预览（宽/字不动）。值跟布局草稿一起持久化。 */
   (function () {
     var hr = $('pt-height'), hv = $('pt-height-val');
     function applyHeight(fromSlider) {
-      var pct = hr ? Number(hr.value) : 31;
-      if (!isFinite(pct)) pct = 31;
+      var pct = hr ? Number(hr.value) : 29;
+      if (!isFinite(pct)) pct = 29;
       FE.PREVIEW_HEIGHT_K = FE.heightPctToK(pct);
       state.previewHeightPct = pct;
       if (hv) hv.textContent = pct + '%';
@@ -7683,8 +7850,8 @@ function initToolbar() {
       FE.PREVIEW_HEIGHT_K = FE.heightPctToK(state.previewHeightPct);
       if (hv) hv.textContent = state.previewHeightPct + '%';
     } else {
-      FE.PREVIEW_HEIGHT_K = FE.heightPctToK(hr ? Number(hr.value) : 31);
-      if (hv) hv.textContent = (hr ? hr.value : 31) + '%';
+      FE.PREVIEW_HEIGHT_K = FE.heightPctToK(hr ? Number(hr.value) : 29);
+      if (hv) hv.textContent = (hr ? hr.value : 29) + '%';
     }
     FE.applyPreviewHeight = applyHeight;
   })();
@@ -7700,15 +7867,15 @@ function initToolbar() {
     var binds = [
       ['pt-corner', 'pt-corner-unit', 'cornerRadius'],
       ['pt-gap-h', 'pt-gap-h-unit', 'gapHorizontal'],
-      ['pt-gap-v', 'pt-gap-v-unit', 'gapVertical']
+      ['pt-gap-v', 'pt-gap-v-unit', 'gapVertical'],
+      ['pt-main-label', 'pt-main-label-unit', 'mainLabel']
     ];
     function applyAppearance() {
-      var spec = FE.KEY_APPEARANCE_SPEC, app = FE.keyAppearance();
+      var spec = FE.KEY_APPEARANCE_SPEC;
       binds.forEach(function (b) {
         var el = $(b[0]);
         var sp = spec[b[2]];
-        var v = sp.key === 'keyCornerRadiusDp' ? app.cornerDp
-          : (sp.key === 'keyGapHorizontalDp' ? app.gapHDp : app.gapVDp);
+        var v = appearanceValue(sp);
         if (el && String(el.value) !== String(v)) el.value = String(v);
       });
       autosave();
@@ -7736,7 +7903,9 @@ function initToolbar() {
         state[sp.key] = v;
         applyAppearance();
       };
-      el.addEventListener('input', commit);
+      el.addEventListener('input', function () {
+        if (sp.min === 0 || Number(el.value) >= sp.min && Number(el.value) <= sp.max) commit();
+      });
       el.addEventListener('change', commit);
     });
     FE.applyKeyAppearance = applyAppearance;
@@ -7754,7 +7923,8 @@ function initToolbar() {
       ['pt-swipe-hints', 'swipeHints'],
       ['pt-hint-up', 'swipeHintUp'],
       ['pt-hint-down', 'swipeHintDown'],
-      ['pt-hint-side', 'swipeHintSide']
+      ['pt-hint-side', 'swipeHintSide'],
+      ['pt-annotations', 'previewAnnotations']
     ];
     function applyToggles() {
       toggles.forEach(function (t) {
@@ -7798,39 +7968,20 @@ function initToolbar() {
     FE.applyGlobalToggles = applyToggles;
     applyToggles();
   })();
-  /* 横屏预览：只加宽容器（kb-split 的 1228px），**仍渲染当前常规布局**。
-   * 与「分体」的区别就在这里 —— 分体会把编译目标换成 L.split 片段，本项不会。
-   * 区段编辑器也不跟着切（仍在编辑常规布局），所以刻意**不**调 renderLayoutTab()。 */
-  $('pt-landscape') && $('pt-landscape').addEventListener('change', function () {
-    FE.setLandscapeMode(this.checked);
-    state.sel = null;
-    /* 与分体同理：类名立即生效，但浏览器 layout 未必同步完成 ——
-     * 等一帧再按最终宽度渲染，否则切回竖屏那一帧会量到收缩中的宽值、
-     * portraitW 被污染后字和行高一起变大且回不来。 */
-    renderPreview();
-    requestAnimationFrame(function () { renderPreview(); });
-  });
-  /* 分体与横屏互斥：同时开会让"渲染哪个片段"产生歧义（分体切片段、横屏不切），
-   * 两个复选都亮着而屏幕只有一个结果，用户必然困惑。开一个就关另一个。 */
-  $('pt-split') && $('pt-landscape') && (function () {
-    var sp = $('pt-split'), ls = $('pt-landscape');
-    sp.addEventListener('change', function () {
-      if (sp.checked && ls.checked) { ls.checked = false; state.landscapeMode = false; }
+  function bindPreviewMode(id, setMode) {
+    var input = $(id);
+    if (!input) return;
+    input.addEventListener('change', function () {
+      var previousSplit = state.splitMode;
+      setMode(input.checked);
+      state.sel = null;
+      renderPreview();
+      if (state.splitMode !== previousSplit) renderLayoutTab();
+      requestAnimationFrame(renderPreview);
     });
-    ls.addEventListener('change', function () {
-      if (ls.checked && sp.checked) { sp.checked = false; state.splitMode = false; state.sel = null; }
-    });
-  })();
-  $('pt-split') && $('pt-split').addEventListener('change', function () {
-    FE.setSplitMode(this.checked);
-    state.sel = null;
-    // 分体↔竖屏切换时类名立即生效（.kb 无宽度动画），但浏览器 layout 未必
-    // 同步完成；等一帧再按最终宽度渲染，否则切回竖屏那一帧会量到收缩中的
-    // 宽值，portraitW 被污染后字和行高一起变大且回不来。
-    renderPreview();
-    renderLayoutTab();
-    requestAnimationFrame(function () { renderPreview(); });
-  });
+  }
+  bindPreviewMode('pt-landscape', FE.setLandscapeMode);
+  bindPreviewMode('pt-split', FE.setSplitMode);
 
   /* 预览 details 展开时重新测量 */
   var pd = document.querySelector('.preview-panel');
@@ -8016,6 +8167,9 @@ function boot() {
     FE.normalizeProfile(p);
     state.profile = p;
     state.layoutName = 'default';
+    state.fileName = 'default.json';
+    state.popupProfile = JSON.parse(FE.DEFAULT_POPUP_TEXT);
+    state.popupFileName = 'default.json';
   }
   /* 弹出菜单草稿与分体模式（popup-editor.js 随后加载时会再归一化） */
   try {
@@ -8054,18 +8208,20 @@ function boot() {
         if (d2.symbolFileName) state.symbolFileNames[legacyKind] = d2.symbolFileName;
       }
       if (d2 && d2.symbolKind) state.symbolKind = d2.symbolKind;
-      if (d2 && d2.splitMode) state.splitMode = true;
-       if (d2 && d2.landscapeMode) state.landscapeMode = !state.splitMode;
+      state.splitMode = !!(d2 && d2.splitMode === true);
+      state.landscapeMode = !!(d2 && d2.landscapeMode === true && !state.splitMode);
+      syncPreviewModeControls();
       if (d2 && d2.includeType === false) state.includeType = false;
       if (d2 && isFinite(Number(d2.previewHeightPct))) {
-        state.previewHeightPct = Math.max(15, Math.min(60, Number(d2.previewHeightPct)));
+        state.previewHeightPct = Math.max(10, Math.min(90, Number(d2.previewHeightPct)));
       }
+      if (d2) state.previewAnnotations = d2.previewAnnotations === true;
       /* 按键外观三项：只接受**合法范围内**的值，越界/非法一律保持 state 里的默认
        * （与 App 端 `a60.e/f/g` 判定非法后回落默认同口径）；
        * 真正兜底在 FE.appearanceValue 里，这里只是不让脏值进 state。 */
       if (d2) {
         var apSpec = FE.KEY_APPEARANCE_SPEC;
-        ['cornerRadius', 'gapHorizontal', 'gapVertical'].forEach(function (k) {
+        Object.keys(apSpec).forEach(function (k) {
           var sp = apSpec[k], v = Number(d2[sp.key]);
           if (isFinite(v) && v >= sp.min && v <= sp.max) state[sp.key] = v;
         });
@@ -8090,9 +8246,11 @@ function boot() {
         if (FE.isPlainObject(d2.toolbarRaw)) state.toolbarRaw = d2.toolbarRaw;
         if (FE.isPlainObject(d2.folderToolbar)) state.folderToolbar = d2.folderToolbar;
         if (typeof d2.folderDefsPath === 'string') state.folderDefsPath = d2.folderDefsPath;
+        if (typeof d2.folderPopupPath === 'string') state.folderPopupPath = d2.folderPopupPath;
       }
     }
   } catch (e2) { /* 忽略 */ }
+  state.validation = FE.validateProfile(state.profile);
   /* 草稿恢复后对齐三项外观滑杆（initToolbar 已在其之前跑过一遍，值为默认）。
    * 复用 FE.applyKeyAppearance —— 它同时回填滑杆文字与重渲染，别在这里手写一遍。 */
   if (FE.applyKeyAppearance) FE.applyKeyAppearance();
@@ -8109,7 +8267,6 @@ function boot() {
       if (hhv) hhv.textContent = state.previewHeightPct + '%';
     }
   } catch (e3) { /* 忽略 */ }
-  state.validation = FE.validateProfile(state.profile);
   /* 首屏对齐预览面板外壳：默认页签是「布局编辑」，但草稿恢复或将来改默认页时
    * 这里保证标题/开关组/图例与 state.activeTab 一致（幂等，重复调无害）。 */
   syncPreviewPanelChrome();

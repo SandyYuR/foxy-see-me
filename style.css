@@ -248,6 +248,13 @@ html.site-light .inner-card > summary { color: #1c1e22; }
 
 /* ---------------- 标签页 ---------------- */
 .tabs { display: flex; gap: 6px; margin: 0 0 14px; flex-wrap: wrap; }
+.page-navigator { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; margin: -6px 0 12px; padding: 5px 0; font-size: 12px; color: var(--text-dim); }
+.current-file { min-width: 0; overflow-wrap: anywhere; }
+.current-file.has-draft { color: var(--warn); }
+.page-navigator label { display: inline-flex; gap: 6px; align-items: center; max-width: 100%; }
+.page-navigator select { max-width: min(15em, 68vw); }
+[data-workspace-section] { scroll-margin-top: 12px; }
+@media (max-width: 640px) { .page-navigator { margin: 0 0 4px; } .page-navigator select { min-height: 36px; } }
 .tab {
   padding: 8px 18px;
   background: var(--bg-soft);
@@ -259,6 +266,7 @@ html.site-light .inner-card > summary { color: #1c1e22; }
   font-size: 14px;
 }
 .tab:hover { color: var(--text); }
+.tab:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
 .tab.active { background: var(--card); color: var(--text); font-weight: 600; border-color: var(--border); }
 /* 浅色下未选中 tab 会被 `html.site-light button` 的白底盖成全白（tag 规则权重更高），
  * 与选中的白底只差字色字重，对比太弱；给未选中项浅灰底，选中白底+深字，对比拉开。 */
@@ -266,9 +274,6 @@ html.site-light .tab:not(.active) { background: #eef0f3; }
 @media (prefers-color-scheme: light) {
   html.site-auto .tab:not(.active) { background: #eef0f3; }
 }
-/* 弹出菜单是有 popup profile 语义的另一类文档标签，仅用间距分隔，
- * 不改边框样式（避免与无效/残缺状态的虚线框混淆）。 */
-.tab.tab-popup { margin-left: 22px; }
 .tabpanel { display: none; }
 .tabpanel.active { display: block; }
 
@@ -489,6 +494,9 @@ html.site-light .pill.active { background: var(--accent); border-color: var(--ac
  * 避免"多加一层 div 就把换行点挪了"的视觉回归）。 */
 .pt-state-group { display: contents; }
 .pt-state-group[hidden] { display: none; }
+.pt-locks > summary { cursor: pointer; }
+.pt-locks[open] { flex-basis: 100%; }
+.pt-locks .check { margin-right: .75em; }
 /* 工具栏第二行：预览几何旋钮（高度/圆角/水平间隙/垂直间隙）+ 深浅键盘。
  * 单独占一行（用户要求）—— 上面那排是"模拟键盘状态"，这里是"改预览怎么画"，
  * 混在一行会挤成一团、也不便扫读。上边距 + 一条细线把它与状态开关分开。 */
@@ -529,8 +537,10 @@ html.site-light .st-split { color: #2e8b57; }
   width: 100%;
   max-width: 614px;   /* 桌面常规预览宽；恰为 .kb-split 的一半，两模式共用同一竖屏口径 unit，切换常规/分体时预览高度不跳变 */
   margin: 0 auto;
-  padding: 8px;
+  padding: 0;
   border-radius: 14px;
+  overflow: clip;
+  isolation: isolate;
   user-select: none;
   transition: background 0.2s;
   /* 注意：不要给 max-width 加 transition。分体切回竖屏时类名立即移除，
@@ -549,6 +559,7 @@ html.site-light .st-split { color: #2e8b57; }
 .kb-dark { background: var(--kb-bg, #191a1e); box-shadow: var(--kb-inset, inset 0 0 0 1px #26282d); }
 .kb-light { background: var(--kb-bg, #cfd2d7); box-shadow: var(--kb-inset, inset 0 0 0 1px #b9bdc4); }
 .kb-section { display: flex; flex-direction: column; }
+.kb-key-area { box-sizing: border-box; width: 100%; }
 
 /* ---------------- 键盘上方的工具栏预览（toolbar-preview.js） ----------------
  * App 端：os.java（FrameLayout 容器 + ScrollView + flex 行）、w20.java（chip 构建）、
@@ -560,10 +571,18 @@ html.site-light .st-split { color: #2e8b57; }
  * 按 unit 换算后写内联样式，因为它们随预览宽度缩放，写死在 CSS 里会与按键脱节。 */
 .kbt {
   width: 100%;
+  z-index: 1;
   box-sizing: border-box;
   user-select: none;
 }
 .kbt[hidden] { display: none; }
+.kbt-native { display: flex; align-items: center; }
+.theme-image-region { position: relative; isolation: isolate; }
+.theme-image-fallback { background-color: var(--kb-bg); }
+.theme-image-region::before { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: var(--region-image) var(--region-position) / var(--region-size) no-repeat; filter: blur(var(--region-blur)); clip-path: inset(0 round 2px); }
+.kbt-native .kbt-track { flex: 1; min-width: 0; }
+.kbt-pinned { display: flex; flex: 0 1 auto; max-width: 45%; overflow: hidden; }
+.kbt-popup { position: absolute; top: 100%; inset-inline: 0; z-index: 4; display: flex; flex-wrap: wrap; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; padding: 4px; gap: 4px; background: var(--kb-bg, var(--card)); border-radius: 6px; }
 /* 横向滚动轨道：App 里工具栏没有「自己的宽度」这个概念，内容多了就是左右滑
  * （用户口径：工具栏和候选栏处在同一条横向布局里、无限宽）。
  * 轨道是**唯一**的滚动视口；工具栏一次画全部按钮（main + expanded），
@@ -715,7 +734,7 @@ html.site-light .st-split { color: #2e8b57; }
 /* hover 提亮**仅为本网页的交互反馈**，手机端没有 hover 概念、App 无此效果。
  * 所以系数压到很小（1.06），避免盖掉配置色观感；也绝不作用于按下态
  * （`.kb-key.pressed` 在下面、同权重后出现者胜 → 按下时 filter 恒为 none）。 */
-.kb-key:hover { filter: brightness(1.06); }
+.has-key-area-image .kb-key-image-through { background: transparent !important; }
 /* 按下态：不加任何滤镜，颜色由 applyKeyColors 写 background。
  * 显式写 filter: none 是为了盖掉上面 hover 的提亮（悬停时按下也不能变亮）。 */
 .kb-key.pressed { filter: none; }
@@ -729,8 +748,8 @@ html.site-light .st-split { color: #2e8b57; }
  * ⚠️ C（描边）默认 false（xw0.java:56），且编辑器目前**没有**描边开关的 UI ——
  * 预览一律按 C=false 的实线边框画（与 App 默认一致）；将来加开关时
  * 在这里补「描边」变体即可，不要再让边框无条件出现。 */
-.kb-key-hasborder { border-style: solid; border-width: 1px; }
-.kb-spacer { background: transparent !important; box-shadow: none !important; cursor: default; pointer-events: none; }
+.kb-key.kb-key-hasborder { border-style: solid; border-width: 1px; }
+.kb-spacer { opacity: 0; background: transparent !important; box-shadow: none !important; cursor: default; pointer-events: none; }
 
 /* ⭐ 键文字**必须单行**（nowrap + 裁切），不能让它折行。
  *
@@ -752,9 +771,9 @@ html.site-light .st-split { color: #2e8b57; }
  * 而 App 的行高是纯几何（`fo.smali`：`5.0f / rows` 或 rowHeights 按比例）。
  * `display: block` 是 `text-overflow: ellipsis` 生效的前提。 */
 .kb-label {
-  font-weight: 500; pointer-events: none; text-align: center;
-  display: block; max-width: 96%;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-weight: normal; pointer-events: none; text-align: center;
+  display: block; max-width: 100%;
+  overflow: hidden; text-overflow: clip; white-space: pre; line-height: 1.15;
   /* 符号字体预览（font-preview.js）：导入 .otf 后把 family 挂到 --kb-preview-font，
    * 键面文字就按字体的真实字形渲染。未导入时变量为空 → font-family 声明整体无效，
    * 继续继承 body 的字体栈，外观零变化。
@@ -768,11 +787,12 @@ html.site-light .st-split { color: #2e8b57; }
  * 优先级高于父级行内 color，主题键文字色（或 accentColor）就传不进来。
  * 主题生效时 app.js 会把 --kb-icon-active 置成 currentColor（见 applyKeyboardCssVars）。 */
 .kb-icon-wrap { color: currentColor; }
+.kb-icon-monochrome { fill: currentColor; }
 .kb-icon-active { color: var(--kb-icon-active, var(--sel)) !important; }
 
 .kb-hint {
   position: absolute; pointer-events: none; color: #aeb4bd; line-height: 1;
-  max-width: 92%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  max-width: 100%; overflow: hidden; text-overflow: clip; white-space: pre;
   /* 符号字体预览同样作用于手势提示：App 端提示是独立的 KEY_ALT 字体槽
    * （y70.java:136 setFontRole(rv.KEY_ALT)，主标签是 KEY_MAIN，见 :68）。
    * 编辑器只有一个字体导入入口，两个槽一起挂 —— 否则像水彩这布局（汉字全在
@@ -1532,12 +1552,6 @@ dialog.editor-dialog::backdrop { background: rgba(5, 6, 8, 0.6); backdrop-filter
 .footnote { text-align: center; color: var(--text-dim); font-size: 12px; padding: 12px 20px 24px; }
 .footnote code { font-size: 11px; }
 
-/* ================================================================
- * 主题页 / 符号面板页
- * 主题、符号面板与弹出菜单一样是**另一类文档**，标签间用间距分隔。
- * ================================================================ */
-.tab.tab-theme { margin-left: 22px; }
-.tab.tab-symbols { margin-left: 0; }
 
 /* 槽位配色表单：26 个字段排成自适应多列，窄屏自动回落单列。
  * 用 grid + minmax 而不是固定列数 —— 色值输入框宽度固定（.color-input），
@@ -1617,7 +1631,6 @@ dialog.editor-dialog::backdrop { background: rgba(5, 6, 8, 0.6); backdrop-filter
   /* 标签页：整行铺满、加大点按区域 */
   .tabs { gap: 4px; }
   .tab { flex: 1 1 auto; text-align: center; padding: 10px 8px; font-size: 13.5px; }
-  .tab.tab-popup, .tab.tab-theme, .tab.tab-symbols { margin-left: 0; }
 
   /* 工具栏按钮更大更易点，输入框占满一行 */
   .toolbar { gap: 6px; }
@@ -1682,6 +1695,8 @@ html.site-light .draft-save-status:not(.error) { color: #19783a; }
 @media (prefers-color-scheme: light) { html.site-auto .draft-save-status:not(.error) { color: #19783a; } }
 .editing-workspace { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; align-items: start; margin-bottom: 18px; }
 .editing-workspace.has-inspector { grid-template-columns: minmax(0,1fr) var(--inspector-width); }
+.editing-workspace > .tabs { grid-column: 1 / -1; grid-row: 2; min-width: 0; margin: 0; }
+.editing-workspace.has-inspector > .key-inspector { grid-column: 2; grid-row: 1; }
 .editing-workspace .preview-panel { min-width: 0; margin-bottom: 0; }
 .preview-toolbar { align-items: flex-start; flex-wrap: wrap; }
 .preview-control-group { min-width: 0; flex: 0 1 auto; }
@@ -1755,10 +1770,10 @@ button.kb-key:focus-visible { outline: 3px solid var(--accent); outline-offset: 
 .grid-drop-preview { pointer-events: none; border: 2px solid var(--ok); background: rgba(72,194,106,.15); z-index: 4; }
 .grid-drop-preview.invalid { border-color: var(--err); background: rgba(240,80,80,.15); }
 @media (max-width: 980px) {
-  main { display: flex; flex-direction: column; }
-  main > .tabs { order: -1; flex-wrap: nowrap; overflow-x: auto; margin-bottom: 2px; }
-  main > .tabs .tab { flex: 0 0 auto; white-space: nowrap; }
+  .editing-workspace > .tabs { flex-wrap: nowrap; overflow-x: auto; }
+  .editing-workspace > .tabs .tab { flex: 0 0 auto; white-space: nowrap; }
   .editing-workspace.has-inspector { grid-template-columns: minmax(0,1fr); }
+  .editing-workspace.has-inspector > .key-inspector { grid-column: 1; grid-row: auto; }
   .key-inspector { position: fixed; left: 0; right: 0; bottom: 0; top: auto; z-index: 100; height: min(90dvh,900px); max-height: 90dvh; border-radius: 16px 16px 0 0; box-shadow: 0 -12px 60px rgba(0,0,0,.4); }
   .key-inspector.is-empty { position: relative; left: auto; right: auto; bottom: auto; z-index: auto; height: auto; max-height: none; border-radius: 12px; box-shadow: none; }
   .key-inspector.is-empty .inspector-body { display: none; }
@@ -1790,7 +1805,7 @@ button.kb-key:focus-visible { outline: 3px solid var(--accent); outline-offset: 
   .workspace-reset-button { font-size: 11px; padding: 2px 6px; }
   .topbar-subline h2 { max-width: 37%; }
   .preview-toolbar { gap: 2px 8px; }
-  .layout-tabs { flex-basis: 100%; }
+  .layout-tabs { flex-basis: auto; max-width: 100%; }
   .preview-control-group > summary { padding: 7px 3px; font-size: 12px; }
   .preview-control-group > summary span { display: none; }
   .inspector-body .mini-input, .inspector-body .mini-select { font-size: 16px; }
@@ -1820,7 +1835,9 @@ button.kb-key:focus-visible { outline: 3px solid var(--accent); outline-offset: 
 .tb-ops { display: inline-flex; gap: 4px; margin-left: auto; }
 .tb-preview-states { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 10px 0; font-size: 12px; }
 .tb-preview-states .check { margin: 0; }
-.kbt-chip.is-active { outline: 1px solid currentColor; outline-offset: -1px; }
+.kbt:not(.kbt-native) .kbt-chip.is-active { outline: 1px solid currentColor; outline-offset: -1px; }
+.kbt-active-mark { position: relative; }
+.kbt-active-mark::after { content: ''; position: absolute; bottom: 5%; left: 35%; width: 30%; height: 7.5%; border-radius: 99px; background: var(--active-mark-color); }
 @media (max-width: 640px) {
   .tb-ops .mini-button { min-height: 36px; padding: 7px 10px; }
   .tb-row { gap: 6px; }

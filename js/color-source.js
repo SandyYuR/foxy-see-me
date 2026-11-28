@@ -192,8 +192,10 @@ FE.keyStateOpts = function (eff, status, pressed) {
       : (FE.canonicalModifierName(name) === 'SHIFT' && !!status.shift);
   };
   var declared = eff && eff.modifier != null ? eff.modifier : null;
-  var modifierOn = !pressed && declared != null && on(declared);
-  return { pressed: !!pressed, modifierActive: !!modifierOn, modifierLocked: false };
+  var canonical = FE.canonicalModifierName && FE.canonicalModifierName(declared);
+  var locked = !pressed && canonical && status.modifierLocks && status.modifierLocks[canonical];
+  var modifierOn = !pressed && !locked && declared != null && on(declared);
+  return { pressed: !!pressed, modifierActive: !!modifierOn, modifierLocked: !!locked };
 };
 
 /* ---------------- 单角色解析（核心） ---------------- */
@@ -312,7 +314,7 @@ FE.resolveKeyColors = function (eff, opts) {
     out.roles[role] = FE.resolveRole(role, eff, opts);
   });
   /* 修饰键激活/锁定：文字色升级为 accentColor */
-  if (!spacer && (opts.modifierActive || opts.modifierLocked) && !opts.pressed) {
+  if (!spacer && (opts.modifierActive || opts.modifierLocked) && !opts.pressed && out.roles.text.source !== FE.COLOR_SOURCES.LAYOUT_STATE) {
     var slot = themeSlot(opts.slot);
     var acc = slot ? normColor(slot.accentColor) : null;
     if (acc == null && opts.includeBuiltin) {

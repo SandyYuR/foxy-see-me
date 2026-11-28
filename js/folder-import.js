@@ -35,6 +35,14 @@ function baseName(p) {
   var i = s.lastIndexOf('/');
   return i < 0 ? s : s.slice(i + 1);
 }
+function parent(path) { var normalized = normPath(path); return normalized.slice(0, Math.max(0, normalized.lastIndexOf('/'))); }
+function inside(path, directory) { return !directory || normPath(path).indexOf(directory + '/') === 0; }
+function scopeRank(path, root) {
+  if (root == null) return 0;
+  if (inside(path, root)) return 1 + (root ? root.split('/').length : 0);
+  var ancestor = parent(parent(path));
+  return ancestor ? ancestor.split('/').length : 0;
+}
 /* 目录名是否出现（如 layouts / popups），用于按 Foxy 约定目录判定类型 */
 function inDir(path, dir) {
   var s = '/' + normPath(path).toLowerCase() + '/';
@@ -74,10 +82,11 @@ FE.classifyFoxyFile = function (text, path) {
     return { kind: 'unknown', data: null, error: '根节点必须是 JSON 对象' };
   }
   var t = parsed.type;
-  /* 显式 type → 种类；不认识的 type 交给结构判断，避免误吞 */
+  if (t != null && (typeof t !== 'string' || !hasOwn(TYPE_KINDS, t))) {
+    return { kind: 'unknown', data: parsed, error: '不支持的 Foxy 文件类型：' + JSON.stringify(t) };
+  }
   var kind = t != null && hasOwn(TYPE_KINDS, t) ? TYPE_KINDS[t] : null;
   if (kind == null) {
-    /* 无 type（向后兼容文件）或未知 type：靠目录 + 结构判别 */
     var hasLayouts = isPlainObject(parsed.layouts) && Object.keys(parsed.layouts).length > 0;
     var hasSchemas = isPlainObject(parsed.schemas);
     if (baseName(path).toLowerCase() === 'definitions.json') kind = 'definitions';
@@ -87,8 +96,11 @@ FE.classifyFoxyFile = function (text, path) {
     else if (inDir(path, 'toolbars')) kind = 'toolbar';
     else if (inDir(path, 'themes')) kind = 'theme';
     else if (inDir(path, 'symbols')) kind = 'symbols';
+    else if (inDir(path, 'emoji')) kind = 'emoji';
+    else if (inDir(path, 'kaomoji')) kind = 'kaomoji';
     else if (hasLayouts && !hasSchemas) kind = 'layout';
     else if (hasSchemas && !hasLayouts) kind = 'popup';
+    else if (!hasLayouts && !hasSchemas && isPlainObject(parsed.toolbars)) kind = 'toolbar';
     else if (!hasLayouts && !hasSchemas &&
       (isPlainObject(parsed.keys) || isPlainObject(parsed.actions) || isPlainObject(parsed.macros))) {
       kind = 'definitions';
@@ -135,11 +147,15 @@ FE.mergeDefinitions = function (profile, definitions) {
  * ================================================================ */
 
 /* 布局文件里 popupKey 可能出现在 keys 定义或任意布局的放置点上，故整树扫描 */
-FE.collectPopupKeys = function (profile) {
-  var found = {};
+FE.collectPopupKeys = function (profile, keyDefinitions) {
+  var found = Object.create(null), visited = Object.create(null);
   (function walk(node) {
     if (node == null || typeof node !== 'object') return;
     if (Array.isArray(node)) { node.forEach(walk); return; }
+    if (keyDefinitions && typeof node.ref === 'string' && hasOwn(keyDefinitions, node.ref) && !visited[node.ref]) {
+      visited[node.ref] = true;
+      walk(keyDefinitions[node.ref]);
+    }
     for (var k in node) {
       if (!hasOwn(node, k)) continue;
       var v = node[k];
@@ -152,7 +168,7 @@ FE.collectPopupKeys = function (profile) {
 
 /* 弹出菜单文件里已定义的 popupKey 集合（跨全部 schema） */
 FE.collectPopupSchemaKeys = function (popupProfile) {
-  var out = {};
+  var out = Object.create(null);
   var schemas = isPlainObject(popupProfile) && isPlainObject(popupProfile.schemas) ? popupProfile.schemas : {};
   for (var s in schemas) {
     if (!hasOwn(schemas, s)) continue;
@@ -163,28 +179,38 @@ FE.collectPopupSchemaKeys = function (popupProfile) {
   return Object.keys(out);
 };
 
-/* 在多个弹出菜单文件中，挑出覆盖当前布局 popupKey 最多的那个。
- * 覆盖数并列时优先同名词的文件（simple.json ↔ simple.json），其次是路径序靠前的。
- * 覆盖数为 0 时返回 null（该布局并未使用弹出菜单）。 */
-FE.matchPopupFile = function (layoutProfile, popupEntries, layoutName) {
-  var used = FE.collectPopupKeys(layoutProfile);
+function popupNameRank(layoutName, popupName) {
+  var layout = baseName(layoutName).toLowerCase().replace(/\.json$/, '');
+  var popup = baseName(popupName).toLowerCase().replace(/\.json$/, '');
+  if (!layout || !popup) return 0;
+  if (layout === popup) return 4;
+  var layoutStem = layout.replace(/[-_. ]layout$/, ''), popupStem = popup.replace(/[-_. ]popup$/, '');
+  if (!layoutStem || !popupStem) return 0;
+  if (layoutStem === popupStem) return 3;
+  if (layoutStem.split(/[\s\p{P}\p{S}]+/u).indexOf(popupStem) !== -1) return 2;
+  return layout !== layoutStem && popup !== popupStem && /^\p{Script=Han}{2,}$/u.test(popupStem) && layoutStem.endsWith(popupStem) ? 1 : 0;
+}
+FE.matchPopupFile = function (layoutProfile, popupEntries, layoutName, keyDefinitions, root) {
+  var used = FE.collectPopupKeys(layoutProfile, keyDefinitions);
   if (!used.length) return null;
-  var want = baseName(layoutName || '').toLowerCase();
-  var best = null;
+  var candidates = [];
   for (var i = 0; i < popupEntries.length; i++) {
     var e = popupEntries[i];
-    var have = {};
+    var have = Object.create(null);
     FE.collectPopupSchemaKeys(e.data).forEach(function (k) { have[k] = true; });
     var hit = 0, missing = [];
     used.forEach(function (k) { if (have[k]) hit++; else missing.push(k); });
     if (hit === 0) continue;
-    var sameName = (want && baseName(e.name).toLowerCase() === want) ? 1 : 0;
-    var cand = { entry: e, covered: hit, total: used.length, missing: missing, _same: sameName };
-    if (!best || cand.covered > best.covered ||
-      (cand.covered === best.covered && cand._same > best._same)) best = cand;
+    candidates.push({ entry: e, covered: hit, missing: missing, nameRank: popupNameRank(layoutName, e.name), scope: scopeRank(e.path, root) });
   }
-  if (best) delete best._same;
-  return best;
+  if (!candidates.length) return { entry: null, covered: 0, total: used.length, missing: used, candidates: [] };
+  function compare(first, second) {
+    return second.scope - first.scope || second.nameRank - first.nameRank || second.covered - first.covered;
+  }
+  candidates.sort(compare);
+  var best = candidates[0], ambiguous = candidates.length > 1 && compare(best, candidates[1]) === 0;
+  return { entry: ambiguous ? null : best.entry, covered: best.covered, total: used.length,
+    missing: ambiguous ? [] : best.missing, candidates: candidates };
 };
 
 /* ================================================================
@@ -255,11 +281,6 @@ FE.planFolderImport = function (entries) {
       }
     }
     plan.definitions = def;
-    if (defs.length > 1) {
-      plan.warnings.push('发现 ' + defs.length + ' 份共享定义（' +
-        defs.map(function (x) { return x.name; }).join('、') +
-        '），默认用 ' + def.name + '，可在「共享定义」下拉里切换');
-    }
   }
   if (!plan.layouts.length) plan.errors.push('文件夹内没有找到布局文件（foxy.keyboard-layout）');
   plan.summary = {
@@ -280,26 +301,39 @@ FE.planFolderImport = function (entries) {
  * 其它布局用所在目录；兄弟主题的文件绝不自动合并。标准目录下的祖先级共享
  * definitions / themes / toolbars 仍可回落，默认项先选 default.json。 */
 FE.resourcesForLayout = function (plan, layoutPath) {
-  function parent(path) { var p = normPath(path); return p.slice(0, Math.max(0, p.lastIndexOf('/'))); }
-  var root = parent(layoutPath || '');
-  if (baseName(root).toLowerCase() === 'layouts') root = parent(root);
-  function inside(path, dir) { return !dir || normPath(path).indexOf(dir + '/') === 0; }
-  function sharedRoot(path) {
-    var parts = normPath(path).split('/'); parts.pop();
-    var i = parts.findIndex(function (p) { return /^(definitions|themes|toolbars|popups|symbols)$/i.test(p); });
-    return i < 0 ? null : parts.slice(0, i).join('/');
+  function layoutRoot(path) {
+    var directory = parent(path);
+    return /^layouts(?:\s*[\[【（(].*)?$/i.test(baseName(directory)) ? parent(directory) : directory;
   }
-  function eligible(entry, assets) {
+  var root = layoutRoot(layoutPath || '');
+  var foreignRoots = new Set();
+  function markRoot(directory) {
+    if (directory && directory !== root && !inside(root, directory)) foreignRoots.add(directory);
+  }
+  (plan.layouts || []).forEach(function (entry) {
+    var directory = layoutRoot(entry.path);
+    markRoot(directory);
+    if (baseName(directory).toLowerCase() === 'frontend') markRoot(parent(directory));
+  });
+  function foreign(path) {
+    for (var directory = parent(path); directory; directory = parent(directory)) {
+      if (foreignRoots.has(directory)) return true;
+    }
+    return false;
+  }
+  function eligible(entry, kind) {
+    if (foreign(entry.path)) return false;
     if (inside(entry.path, root)) return true;
-    if (assets) return false;
-    var shared = sharedRoot(entry.path);
-    return shared !== null && (!shared || root === shared || inside(root, shared));
+    if (kind === 'assets') return false;
+    var directory = parent(entry.path), folder = baseName(directory).toLowerCase();
+    if (kind === 'symbols' ? !/^(symbols|emoji|kaomoji)$/.test(folder) : folder !== (kind === 'definitionsList' ? 'definitions' : kind)) return false;
+    return inside(root, parent(directory));
   }
   var out = { root: root, warnings: [] };
   ['definitionsList', 'popups', 'toolbars', 'themes', 'symbols', 'assets'].forEach(function (kind) {
-    out[kind] = (plan[kind] || []).filter(function (entry) { return eligible(entry, kind === 'assets'); });
+    out[kind] = (plan[kind] || []).filter(function (entry) { return eligible(entry, kind); });
     out[kind].sort(function (a, b) {
-      var local = Number(inside(b.path, root)) - Number(inside(a.path, root));
+      var local = scopeRank(b.path, root) - scopeRank(a.path, root);
       if (local) return local;
       var sameName = baseName(layoutPath || '').toLowerCase();
       function rank(e) { return e.name.toLowerCase() === sameName ? 0 : (/^default\.json$/i.test(e.name) ? 1 : 2); }
@@ -307,6 +341,12 @@ FE.resourcesForLayout = function (plan, layoutPath) {
     });
   });
   out.definitions = out.definitionsList[0] || null;
+  if (out.themes.length && !inside(out.themes[0].path, root)) {
+    var themeRoot = parent(out.themes[0].path);
+    out.themeImageAssets = (plan.assets || []).filter(function (entry) {
+      return inside(entry.path, themeRoot) && !foreign(entry.path) && /\.(png|jpe?g|webp|gif|bmp)$/i.test(entry.path);
+    });
+  }
   ['toolbars', 'themes'].forEach(function (kind) {
     if (out[kind].length > 1) out.warnings.push('当前布局对应多份' + (kind === 'themes' ? '配色' : '工具栏') + '，使用 ' + out[kind][0].path);
   });
@@ -413,10 +453,11 @@ FE.buildProfileFromPlan = function (plan, layoutPath, defsPath) {
   return {
     entry: target,
     profile: merged.profile,
+    resources: resources,
     report: merged.report,
     functionIcons: functions.report,
     definitions: defsEntry,
-    popupMatch: FE.matchPopupFile(target.data, resources.popups, target.name)
+    popupMatch: FE.matchPopupFile(target.data, resources.popups, target.name, merged.profile.keys, resources.root)
   };
 };
 
@@ -424,12 +465,7 @@ FE.buildProfileFromPlan = function (plan, layoutPath, defsPath) {
 FE.describePlan = function (plan) {
   var s = plan.summary;
   var parts = ['识别到 ' + s.layouts + ' 个布局文件'];
-  var defName = plan.definitions ? plan.definitions.name : '';
-  if (s.definitionsProfiles > 1) {
-    parts.push('共享定义 ' + s.definitionsProfiles + ' 份（用 ' + defName + '）');
-  } else if (s.definitions) {
-    parts.push('共享定义 ' + defName);
-  }
+  if (s.definitionsProfiles) parts.push(s.definitionsProfiles + ' 份共享定义');
   if (s.popups) parts.push(s.popups + ' 个弹出菜单文件');
   if (s.toolbars) parts.push(s.toolbars + ' 个工具栏文件');
   if (s.themes) parts.push(s.themes + ' 个主题文件');
@@ -450,38 +486,23 @@ FE.describePlan = function (plan) {
  * icon / activeIcon 是**与图标映射同形式**的载荷（svg: / xml: 前缀或裸标记）。
  * 返回 { config, icons, labels, unknownIds, warnings }；没有可用的按钮表返回 null。 */
 FE.toolbarModelFromFile = function (data) {
-  if (!isPlainObject(data)) return null;
-  var bars = isPlainObject(data.toolbars) ? data.toolbars : {};
-  function idList(v) {
-    if (!Array.isArray(v)) return [];
-    return v.filter(function (x) { return typeof x === 'string' && x; });
-  }
-  var main = idList(bars.main), expanded = idList(bars.expanded);
-  if (!Array.isArray(bars.main) && !Array.isArray(bars.expanded)) return null;
-  var icons = {}, labels = {}, unknownIds = [], warnings = [];
-  var raw = isPlainObject(data.buttons) || Array.isArray(data.buttons) ? data.buttons : {};
-  /* 对象的键也是按钮 ID；兼容没有冗余 id 字段的按钮与数组形式。 */
-  Object.keys(raw).forEach(function (key) {
-    var b = raw[key];
-    if (!isPlainObject(b)) return;
-    var id = typeof b.id === 'string' && b.id ? b.id : (Array.isArray(raw) ? null : key);
-    if (!id) return;
-    if (typeof b.label === 'string') labels[id] = b.label;
-    var icon = typeof b.icon === 'string' && b.icon.trim() ? b.icon.trim() : null;
-    var activeIcon = typeof b.activeIcon === 'string' && b.activeIcon.trim() ? b.activeIcon.trim() : null;
-    if (icon || activeIcon) icons[id] = { icon: icon, activeIcon: activeIcon };
+  var model = FE.readToolbarModel && FE.readToolbarModel(data);
+  if (!model) return null;
+  var main = model.main, expanded = model.expanded, unknownIds = [], warnings = [];
+  var icons = Object.create(null);
+  Object.keys(model.icons).forEach(function (id) {
+    var bag = icons[id] = {};
+    FE.TOOLBAR_ICON_FIELDS.forEach(function (field) { bag[field] = (model.icons[id][field] || '').trim() || null; });
   });
   var known = FE.TOOLBAR_BUTTONS || {};
   main.concat(expanded).forEach(function (id) {
     if (!hasOwn(known, id) && unknownIds.indexOf(id) < 0) unknownIds.push(id);
   });
-  if (isPlainObject(data.containers) && Object.keys(data.containers).length) {
-    warnings.push('工具栏容器（containers）暂不参与预览，只按 main / expanded 画按钮');
-  }
+  if (Array.isArray(data.buttons)) warnings.push('按钮数组按旧格式读取；新版 Foxy 的 buttons 应为以 ID 为键的对象。');
   return {
     config: { main: main, expanded: expanded },
     icons: icons,
-    labels: labels,
+    labels: model.labels,
     unknownIds: unknownIds,
     warnings: warnings
   };

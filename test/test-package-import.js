@@ -208,6 +208,69 @@ test('嵌套包继承祖先 definitions', () => {
   eq(explicitAncestor.profile.keys['scope.key'].label, '其它祖先', '显式祖先选择不会被默认定义覆盖');
 });
 
+console.log('== 合集：独立父布局、嵌套子包与弹出菜单歧义 ==');
+function popup(keys) {
+  return { type: 'foxy.popup-profile', schemas: { default: Object.fromEntries(keys.map(key => [key, [key]])) } };
+}
+test('合集同时包含独立父布局、带标注的 layouts 和标准 frontend 包', () => {
+  const roots = ['合集/', ''];
+  roots.forEach(prefix => {
+    const top = prefix + '独立.json', sub = prefix + '子包', standard = prefix + '另包';
+    const annotated = sub + '/layouts【大字】/方案.json', nested = standard + '/frontend/layouts/beta.json';
+    const own = layout({ ref: 'rime.a', longPress: { popupKey: '1' } });
+    const source = [entry(top, own), entry(annotated, own), entry(nested, own),
+      entry(sub + '/definitions.json', definitions('子包')), entry(sub + '/popups/数字.json', popup(['1'])),
+      entry(sub + '/themes/light.json', { type: 'foxy.keyboard-theme' }),
+      entry(sub + '/toolbars/tools.json', { type: 'foxy.toolbar' }), entry(sub + '/symbols/list.json', { type: 'foxy.symbols' }),
+      { path: sub + '/art/icon.svg', text: svg('private') }, { path: standard + '/fonts/符号.ttf' },
+      entry(standard + '/definitions/default.json', definitions('标准包祖先')), entry(prefix + '数字.json', popup(['1']))];
+    const plan = FE.planFolderImport(source.reverse()), parent = FE.buildProfileFromPlan(plan, top, sub + '/definitions.json');
+    ['definitionsList', 'themes', 'toolbars', 'symbols', 'assets'].forEach(kind => eq(parent.resources[kind], [], '父布局不读取嵌套的 ' + kind));
+    eq(parent.definitions, null, '过期选择也不能使子包定义进入父布局');
+    eq(parent.popupMatch.entry.path, prefix + '数字.json', '父布局保留自己的菜单且不借子包');
+    const child = FE.buildProfileFromPlan(plan, annotated);
+    eq(child.resources.root, sub, '带括号注记的 layouts 与同包资源共根');
+    eq(child.definitions.path, sub + '/definitions.json', '子包自己的旧式 definitions 仍可使用');
+    eq(child.popupMatch.entry.path, sub + '/popups/数字.json', '子包不借父目录散放的菜单');
+    eq(FE.buildProfileFromPlan(plan, nested).definitions.path, standard + '/definitions/default.json', 'frontend 内布局仍可使用包中的祖先标准目录');
+  });
+});
+test('共享目录按文件类别和直接父目录判断，不能被合集的根名欺骗', () => {
+  const current = 'themes/one/pack/layouts/default.json', shared = 'themes/one/definitions/alternate.json';
+  const options = FE.resourcesForLayout(FE.planFolderImport([entry(current, layout()),
+    entry('themes/misc/definitions/default.json', definitions('旁支')), entry('themes/one/other.json', definitions('非标准祖先')),
+    entry('themes/definitions/default.json', definitions('远祖')), entry(shared, definitions('近祖'))]), current);
+  eq(options.definitions.path, shared, '近祖的真实共享目录优先于更远的同名定义');
+  eq(paths(options.definitionsList), ['themes/definitions/default.json', shared], '名字像标准目录的总目录不使旁支成为共享');
+});
+test('匹配顺序是包位置、名称证据、覆盖键数；部分覆盖如实返回', () => {
+  const profile = layout({ ref: 'rime.a', longPress: { popupKey: '1' } });
+  profile.keys['fixture.key'].longPress = { popupKey: '2' };
+  const target = '集合/子包/layouts/版式·圆点.json';
+  const source = [entry(target, profile), entry('集合/子包/popups/圆点.json', popup(['1'])),
+    entry('集合/子包/popups/其它.json', popup(['1','2'])), entry('集合/popups/版式·圆点.json', popup(['1','2'])),
+    entry('集合/子包/popups/无关.json', popup(['z']))];
+  const match = FE.buildProfileFromPlan(FE.planFolderImport(source), target).popupMatch;
+  eq(match.entry.path, '集合/子包/popups/圆点.json', '本包有分隔符的对应名字优先于祖先同名和无关的大菜单');
+  eq([match.covered, match.total, match.missing], [1,2,['2']], '可靠来源也不伪称全覆盖');
+  eq(match.candidates.length, 3, '选择器不含完全不匹配的候选');
+  const none = FE.buildProfileFromPlan(FE.planFolderImport([source[0],source[4]]),target).popupMatch;
+  eq([none.entry,none.candidates.length,none.covered,none.missing.slice().sort()], [null,0,0,['1','2']], '没有命中时仍可报告缺失键');
+});
+test('多个文件覆盖相同数字不能按顺序猜；显式配对后缀可区分', () => {
+  const profile = layout({ ref: 'rime.a', longPress: { popupKey: '1' } });
+  const menus = ['first','second'].map(name => ({ name:name+'.json',path:'pkg/popups/'+name+'.json',data:popup(['1']) }));
+  [menus, menus.slice().reverse()].forEach(entries => {
+    const match = FE.matchPopupFile(profile, entries, 'shared.json');
+    eq(match.entry, null, '并列不选第一份文件');
+    eq(paths(match.candidates.map(candidate => candidate.entry)), paths(menus), '保留所有能由用户选择的候选');
+  });
+  const paired = [{name:'示范-popup.json',path:'示范-popup.json',data:popup(['1'])},menus[0]];
+  eq(FE.matchPopupFile(profile, paired, '附示范-layout.json').entry.name, '示范-popup.json', '互补角色后缀与完整中文词尾可关联');
+  const coincidental = [{name:'net-popup.json',path:'net-popup.json',data:popup(['1'])},menus[0]];
+  eq(FE.matchPopupFile(profile, coincidental, 'planet-layout.json').entry, null, '不把英文单词内的末尾子串当作独立名字');
+});
+
 console.log('== 工具栏：buttons 字典、数组与显式空组 ==');
 test('省略冗余 id 的按钮字典', () => {
   const doc = {
@@ -254,12 +317,20 @@ test('按钮数组', () => {
 }));
 test('工具栏缺结构与无效 id', () => {
   eq(FE.toolbarModelFromFile(null), null, '非对象不作为工具栏模型');
-  eq(FE.toolbarModelFromFile({ type: 'foxy.toolbar', buttons: {} }), null, '没有 main / expanded 数组时返回 null');
+  eq(FE.toolbarModelFromFile({ type: 'foxy.toolbar', buttons: {} }).config, {main:[],expanded:[]}, '仅按钮定义的新版文件：保存空列表，实机显示使用默认顺序');
   const model = FE.toolbarModelFromFile({ toolbars: { main: ['schema', null, '', 1], expanded: [] } });
   eq(model.config, { main: ['schema'], expanded: [] }, '无效 id 不污染按钮列表');
 });
 
 console.log('== 图标：unknown-icon 包含名字、定位且只警告 ==');
+test('共享主题只可使用该主题目录的位图，不跨包借用 SVG 和字体', () => {
+  const plan = {themes:[{name:'default.json',path:'shared/themes/default.json'}], assets:[
+    {path:'shared/themes/art/paper.png'}, {path:'shared/themes/font.ttf'}, {path:'shared/other/art/paper.png'}
+  ]};
+  const selection = FE.resourcesForLayout(plan, 'shared/one/layouts/numpad.json');
+  eq(paths(selection.themeImageAssets), ['shared/themes/art/paper.png'], '共享主题图片仍按所选主题范围筛选');
+  eq(selection.assets, [], '普通套件资源仍保持隔离');
+});
 const sites = [
   { name: '按键定义', definition: true, put(p, patch) { Object.assign(p.keys['fixture.key'], patch); } },
   { name: '定义变体', definition: true, put(p, patch) { p.keys['fixture.key'].variants = [{ when: { rime: { ascii_mode: true } }, ...patch }]; } },

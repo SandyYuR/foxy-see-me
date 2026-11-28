@@ -453,6 +453,14 @@ FE.buildKeyEditor = function (opts) {
         h('label', { class: 'mini-label' }, '开关名'), slSwitchInp));
     }
 
+    var sound = FE.buildSoundEffectSelect(draft.soundEffect, true);
+    sound.el.addEventListener('change', function () {
+      var value = sound.read();
+      if (value === undefined) delete draft.soundEffect; else draft.soundEffect = value;
+      draftChanged();
+    });
+    b.appendChild(h('div', { class: 'form-row form-inline' }, h('label', { class: 'mini-label' }, '按键音效'), sound.el));
+
     if (hosted) {
       var advancedFields = h('details', { class: 'key-advanced-fields' }, h('summary', null, '更多属性：字号、状态与修饰键'));
       var children = Array.prototype.slice.call(b.children);

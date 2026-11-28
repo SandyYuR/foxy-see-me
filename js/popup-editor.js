@@ -56,7 +56,7 @@ FE.popupCandidateLabel = function (c) {
 /* 候选的动作摘要（tooltip 用） */
 FE.popupCandidateSummary = function (c) {
   if (c == null) return '';
-  if (typeof c === 'string') return '上屏 “' + c + '”';
+  if (typeof c === 'string') return (/^[\x20-\x7e]$/.test(c) ? '按键 ' : '上屏 ') + '“' + c + '”';
   if (FE.isPlainObject(c)) {
     if (typeof c.action === 'string') return '动作 ' + c.action;
     if (FE.isPlainObject(c.action)) return FE.actionDisplay(c.action);
@@ -81,7 +81,12 @@ FE.popupCandidateKind = function (c) {
 };
 
 /* 校验弹出菜单 profile */
-FE.validatePopupProfile = function (pp) {
+function popupDefinitions(profile, shared, section) {
+  return Object.assign(Object.create(null), shared && FE.isPlainObject(shared[section]) ? shared[section] : {},
+    profile && FE.isPlainObject(profile[section]) ? profile[section] : {});
+}
+
+FE.validatePopupProfile = function (pp, shared) {
   var errors = [], warnings = [];
   function err(m) { errors.push(m); }
   function warn(m) { warnings.push(m); }
@@ -96,8 +101,10 @@ FE.validatePopupProfile = function (pp) {
   else if (!FE.isPlainObject(schemas['default'])) {
     err('schemas 必须包含 default 分组（它是状态回退链的最终来源）');
   }
-  var actions = FE.isPlainObject(pp.actions) ? pp.actions : {};
-  Object.keys(actions).forEach(function (an) {
+  var actions = popupDefinitions(pp, shared, 'actions');
+  var macros = popupDefinitions(pp, shared, 'macros');
+  var keys = popupDefinitions(pp, shared, 'keys');
+  Object.keys(pp.actions || {}).forEach(function (an) {
     if (FE.validateAction) FE.validateAction(actions[an], '弹出菜单动作 “' + an + '”', err, null);
   });
 
@@ -117,8 +124,14 @@ FE.validatePopupProfile = function (pp) {
           else if (FE.validateAction) c.actions.forEach(function (a, ai) { FE.validateAction(a, where + '.actions[' + ai + ']', err, null); });
         }
         if (c.action == null && c.actions == null && c.macro == null && c.ref == null) err(where + ' 对象候选缺少 action / actions / macro / ref');
-        if (c.macro != null) warn(where + ' 宏 “' + c.macro + '” 需在 definitions.json 中定义（编辑器无法校验）');
-        if (c.ref != null) warn(where + ' 共享键 “' + c.ref + '” 需在 definitions.json 中定义（编辑器无法校验）');
+        if (c.macro != null && !Object.prototype.hasOwnProperty.call(macros, c.macro)) {
+          if (shared) err(where + ' 找不到宏：' + c.macro);
+          else warn(where + ' 未载入定义宏 “' + c.macro + '” 的共享文件');
+        }
+        if (c.ref != null && !Object.prototype.hasOwnProperty.call(keys, c.ref) && !Object.prototype.hasOwnProperty.call(FE.BUILTIN_KEYS, c.ref)) {
+          if (shared) err(where + ' 找不到共享键：' + c.ref);
+          else warn(where + ' 未载入定义按键 “' + c.ref + '” 的共享文件');
+        }
       }
     });
   }
@@ -152,12 +165,11 @@ FE.popupCandidates = function (pp, schemaName, popupKey, shifted) {
   var schemas = (pp && FE.isPlainObject(pp.schemas)) ? pp.schemas : {};
   var s = schemas[schemaName];
   var d = schemas['default'];
-  /* 整键写成裸数组时（`"q": ["a","b"]`）等价于 { normal: [...] }，
-   * 此时 shifted 无显式值，走 normal 回退。 */
+  if (s && s[popupKey] !== undefined && !FE.isPlainObject(s[popupKey])) return Array.isArray(s[popupKey]) ? s[popupKey] : null;
   function stateOf(holder, st) {
     if (!holder) return undefined;
     var e = holder[popupKey];
-    if (Array.isArray(e)) return st === 'normal' ? e : undefined;
+    if (Array.isArray(e)) return e;
     if (!FE.isPlainObject(e)) return undefined;
     return e[st];
   }
@@ -623,7 +635,7 @@ function openCandidateDialog(P, schemaName, pk, st, ci, cand, cached) {
   }
 
   var kindSel = h('select', { class: 'mini-select' });
-  [['text', '文本（上屏该文本）'], ['action', '动作对象'], ['actions', '动作序列（actions 数组）'], ['action-name', '动作名（actions 里定义的）'], ['macro', '宏调用（definitions.json）'], ['ref', '共享键引用（definitions.json）']]
+  [['text', '字符串简写'], ['action', '动作对象'], ['actions', '动作序列（actions 数组）'], ['action-name', '动作名（actions 里定义的）'], ['macro', '宏调用（definitions.json）'], ['ref', '共享键引用（definitions.json）']]
     .forEach(function (o) { kindSel.appendChild(h('option', { value: o[0] }, o[1])); });
   kindSel.value = draft.kind;
 
@@ -637,7 +649,7 @@ function openCandidateDialog(P, schemaName, pk, st, ci, cand, cached) {
       var ti = h('input', { type: 'text', class: 'mini-input wide', value: draft.text, placeholder: '如 ā 或 1' });
       ti.addEventListener('input', function () { draft.text = ti.value; });
       area.appendChild(h('div', { class: 'form-row form-inline' }, h('label', { class: 'mini-label' }, '文本'), ti));
-      area.appendChild(h('div', { class: 'status' }, '字符串简写：长按弹出后点按即上屏该文本。'));
+      area.appendChild(h('div', { class: 'status' }, '单个可打印 ASCII 字符发给输入方案作为按键；其他字符串直接上屏。'));
     } else {
       var li = h('input', { type: 'text', class: 'mini-input wide', value: draft.label, placeholder: '显示文本（留空则用动作摘要）' });
       li.addEventListener('input', function () { draft.label = li.value; });
@@ -657,9 +669,11 @@ function openCandidateDialog(P, schemaName, pk, st, ci, cand, cached) {
         area.appendChild(h('div', { class: 'status' }, '按顺序执行的动作对象数组，例如 [{"type":"key","key":"A","meta":["CTRL"]}]。'));
       } else if (k === 'action-name') {
         var sel = h('select', { class: 'mini-select wide' });
-        var acts = Object.keys(pp().actions || {});
+        var available = popupDefinitions(pp(), state.folderDefs, 'actions');
+        var acts = Object.keys(available);
+        if (draft.actionName && acts.indexOf(draft.actionName) === -1) acts.push(draft.actionName);
         if (!acts.length) sel.appendChild(h('option', { value: '' }, '（尚无动作定义，可在下方 actions JSON 中添加）'));
-        acts.forEach(function (n) { sel.appendChild(h('option', { value: n }, n + ' · ' + FE.actionDisplay(pp().actions[n]))); });
+        acts.forEach(function (n) { sel.appendChild(h('option', { value: n }, n + ' · ' + (available[n] ? FE.actionDisplay(available[n]) : '未解析'))); });
         sel.value = draft.actionName || acts[0] || '';
         draft.actionName = sel.value;
         sel.addEventListener('change', function () { draft.actionName = sel.value; });
@@ -1006,7 +1020,7 @@ function setPopupJsonStatus(msg, kind) {
 
 /* ---------------- 校验与布局联动报告 ---------------- */
 function renderPopupValidation() {
-  var v = FE.validatePopupProfile(pp());
+  var v = FE.validatePopupProfile(pp(), state.folderDefs);
   var used = collectLayoutPopupKeys();
   var schema = pp().schemas[state.popupSchema] || {};
   var missingInPopup = Object.keys(used).filter(function (k) { return !schema[k]; });
@@ -1033,7 +1047,7 @@ function renderPopupValidation() {
 }
 
 /* ---------------- 载入/保存 ---------------- */
-FE.loadPopupProfileText = function (text, fileName) {
+FE.loadPopupProfileText = function (text, fileName, opts) {
   var p;
   try { p = JSON.parse(FE.sanitizeJsonText(text)); } catch (e) {
     state.lastParseError = e.message;
@@ -1051,13 +1065,23 @@ FE.loadPopupProfileText = function (text, fileName) {
     setPopupStatus(state.lastParseError, 'error');
     return false;
   }
+  if (!Object.prototype.hasOwnProperty.call(p, 'schemas')) {
+    state.lastParseError = '这不是弹出菜单文件：缺少 schemas。';
+    setPopupStatus(state.lastParseError, 'error');
+    return false;
+  }
   p = FE.normalizePopupProfile(p);
-  state.popupProfile = p;
-  if (fileName) state.popupFileName = fileName;
-  state.popupSchema = FE.popupSchemaName(p, 'default');
-  state.popupSelKey = null;
-  popupJsonDirty = false;
-  FE.afterChange();
+  function install() {
+    state.popupProfile = p;
+    if (fileName) {
+      state.popupFileName = fileName;
+      state.folderPopupPath = (opts && opts.folderPath) || null;
+    }
+    state.popupSchema = FE.popupSchemaName(p, 'default');
+    state.popupSelKey = null;
+    popupJsonDirty = false;
+  }
+  if (opts && opts.deferChange) install(); else FE.mutate(install);
   return true;
 };
 
@@ -1099,6 +1123,7 @@ function initPopupTab() {
   if (ex) {
     clearEl(ex);
     ex.appendChild(h('option', { value: '' }, '选择弹出菜单示例…'));
+    ex.appendChild(h('option', { value: '__builtin__' }, 'Foxy 内置默认弹出菜单'));
     if (FE.EXAMPLE_META) {
       Object.keys(FE.EXAMPLE_META).sort().forEach(function (n) {
         if (FE.EXAMPLE_META[n].kind !== 'popup') return;
@@ -1108,9 +1133,10 @@ function initPopupTab() {
     $('popup-load-example').addEventListener('click', function () {
       var v = ex.value;
       if (!v) { FE.uiAlert('请选择示例'); return; }
-      var text = FE.EXAMPLE_FILES ? FE.EXAMPLE_FILES[v] : null;
+      var text = v === '__builtin__' ? FE.DEFAULT_POPUP_TEXT : (FE.EXAMPLE_FILES ? FE.EXAMPLE_FILES[v] : null);
       if (text == null) { setPopupStatus('示例未找到: ' + v, 'error'); return; }
-      if (FE.loadPopupProfileText(text, v)) setPopupStatus('已加载示例 ' + v, 'ok');
+      var name = v === '__builtin__' ? 'default.json' : v;
+      if (FE.loadPopupProfileText(text, name)) setPopupStatus('已加载示例 ' + name, 'ok');
     });
   }
 

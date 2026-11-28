@@ -19,6 +19,7 @@ function load(file) {
   return true;
 }
 load('data.js');
+load('android-vector.js');
 load('default-profile.js');
 load('app.js');
 load('folder-import.js');
@@ -29,11 +30,14 @@ load('key-editor.js');
 load('macro-editor.js');
 load('popup-editor.js');
 load('theme-editor.js');
+load('theme-images.js');
 load('color-source.js');
 load('symbol-editor.js');
 load('symbol-preview.js');
 load('font-preview.js');
 load('toolbar-preview.js');
+load('toolbar-editor.js');
+load('toolbar-button.js');
 load('batch-editor.js');
 load('workspace.js');
 load('workspace-reset.js');
@@ -81,7 +85,8 @@ eq(ev.eff.icon, 'shift', 'shift 图标');
 eq(ev.eff.modifier, 'SHIFT', 'shift 修饰键');
 
 /* 仓颉放置：override label */
-const cangjieQ = profile.layouts.cangjie5.sections[0].rows[0][0];
+const cangjieProfile = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'examples', 'layout-variant.json'), 'utf8'));
+const cangjieQ = cangjieProfile.layouts.cangjie5.sections[0].rows[0][0];
 ev = FE.evalPlacement(cangjieQ, FE.NEUTRAL_STATUS);
 eq(FE.rawLabelOf(ev.eff, FE.NEUTRAL_STATUS), '手', '仓颉 q 显示 手');
 
@@ -92,7 +97,7 @@ let ti = FE.tapInfo(ev.eff, { composing: true, ascii_mode: false, disabled: fals
 ok(ti && ti.action && ti.action.actions[0].type === 'key' && ti.action.actions[0].key === 'DIGIT_2', '组字时逗号点击动作为 rime.2');
 
 /* 布局变体：ascii 时 cangjie5 → default */
-eq(FE.resolvePreviewLayout(profile, 'cangjie5', { composing: false, ascii_mode: true, disabled: false }), 'default', '仓颉 ASCII 切回 default');
+eq(FE.resolvePreviewLayout(cangjieProfile, 'cangjie5', { composing: false, ascii_mode: true, disabled: false }), 'default', '仓颉 ASCII 切回 default');
 
 /* tap 带 action 对象（qwerty.layout） */
 ev = FE.evalPlacement({ ref: 'qwerty.layout' }, FE.NEUTRAL_STATUS);
@@ -882,10 +887,12 @@ eq(visited, cmp.sections[0].rows.reduce((a, r) => a + r.keys.length, 0), 'eachCo
 const lc = FE.compileLayout(cmpProfile, 'default', { status: FE.NEUTRAL_STATUS });
 ok(lc.ok, 'compileLayout default 通过');
 eq(lc.resolvedName, 'default', '无变体时 resolvedName 即布局名');
-ok(lc.hasSplit === false, 'default 无 split 片段');
+ok(lc.hasSplit === true && lc.split === false, 'App 内置 default 带可选 split 片段，默认不启用');
 ok(Math.abs(lc.totalUnits - 5) < 1e-6, 'compileLayout 总高度与 compileSections 一致');
 const lcSplit = FE.compileLayout(cmpProfile, 'default', { split: true });
-ok(!lcSplit.ok && lcSplit.issues.some(i => i.code === 'no-split'), '无 split 时编译失败并带 no-split');
+ok(lcSplit.ok && lcSplit.split && lcSplit.sections[0].rows[0].keys.some(key => key.spacer), 'App 内置 split 使用独立的分体按键');
+const noSplit = FE.compileLayout(cangjieProfile, 'default', {split:true});
+ok(noSplit.ok && !noSplit.split && noSplit.issues.some(issue => issue.code === 'no-split'), '缺失 split 按常规布局渲染并提示回退');
 const lcMissing = FE.compileLayout(cmpProfile, '不存在的布局', {});
 ok(!lcMissing.ok && lcMissing.issues.some(i => i.code === 'missing-layout'), '布局不存在时带 missing-layout');
 /* 布局变体：noVariants 时不跳到目标布局（区段编辑器必须编辑当前布局本身） */
@@ -1211,7 +1218,7 @@ eq(Object.keys(tbModel.icons).length, 2, '有图标的按钮进 icons');
 eq(tbModel.labels['custom_13'], '右', 'label 表包含非内置按钮');
 eq(tbModel.unknownIds, ['编辑', 'custom_13'], '非内置按钮 id 单独列出');
 eq(FE.toolbarModelFromFile({ type: 'foxy.toolbar', toolbars: { main: [], expanded: [] } }).config, { main: [], expanded: [] }, '显式空按钮表保留为空，不回落内置按钮');
-eq(FE.toolbarModelFromFile({ type: 'foxy.toolbar' }), null, '缺少按钮表时返回 null');
+eq(FE.toolbarModelFromFile({ type: 'foxy.toolbar' }).config, {main:[],expanded:[]}, '声明类型的空工具栏可载入而不凭空写入顺序');
 /* 裸 <svg> 载荷：App 端容错（f52.java 先找前缀、没有就原样返回），编辑器只警告不报错 */
 const bareV = FE.validateProfile({
   icons: { 'my.分词': '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h4v4H0z"/></svg>' },
@@ -2266,11 +2273,9 @@ console.log('== 对齐新版 skill：icons / drag / 条件组合 ==');
 /* ---------------- 工具栏预览（toolbar-preview.js，纯逻辑） ---------------- */
 console.log('== 工具栏预览 ==');
 {
-  /* 默认工具栏组合照 App vj0.k：main 7 项、expanded 4 项。
-   * 预览在 expanded 末尾追加 voice（用户要求「展开态里加入语音按钮」）—— */
-  eq(FE.TOOLBAR_DEFAULT.main.length, 7, '默认主工具栏 7 个按钮');
-  eq(FE.TOOLBAR_DEFAULT.expanded.length, 5, '默认展开工具栏 5 个按钮（App 的 4 个 + 预览补的语音）');
-  eq(FE.TOOLBAR_DEFAULT.expanded[4], 'voice', '展开组最后一项是语音');
+  eq(FE.TOOLBAR_DEFAULT.main.length, 8, '新版默认主工具栏 8 个按钮');
+  eq(FE.TOOLBAR_DEFAULT.expanded.length, 4, '默认展开工具栏 4 个按钮');
+  eq(FE.TOOLBAR_DEFAULT.main[4], 'text_services', '剪贴板后是文本处理');
   eq(FE.TOOLBAR_DEFAULT.main[0], 'schema', '主工具栏第一项是方案');
   eq(FE.TOOLBAR_DEFAULT.expanded[0], 'theme', '展开工具栏第一项是主题');
   ok(Object.keys(FE.TOOLBAR_BUTTONS).length >= 12, '内置按钮表至少 12 项');
@@ -2279,9 +2284,9 @@ console.log('== 工具栏预览 ==');
 
   /* 单行全列表（用户口径 m08645）：main 在前、expanded 追加，去重保序、跳过空值 */
   eq(FE.toolbarAllIds(FE.TOOLBAR_DEFAULT),
-    ['schema', 'deploy', 'settings', 'clipboard', 'keyboard_tools', 'rime_switches',
-     'hide_keyboard', 'size', 'one_hand', 'split_keyboard', 'voice'],
-    '默认配置 = main 7 项 + expanded 5 项去重后 11 项（theme 与 keyboard_tools 同一按钮）');
+    ['schema', 'deploy', 'settings', 'clipboard', 'text_services', 'keyboard_tools', 'rime_switches',
+     'hide_keyboard', 'size', 'one_hand', 'split_keyboard'],
+    '总览合并两个配置组；语音样本不属于默认导出的工具栏');
   eq(FE.toolbarAllIds({ main: ['a', 'b', 'c'], expanded: ['d', 'a', 'e'] }),
     ['a', 'b', 'c', 'd', 'e'], '重复 id 只保留首次出现（作者常把同一按钮放进两组）');
   eq(FE.toolbarAllIds({}), [], '空配置 → 空列表（不崩）');
@@ -2519,6 +2524,59 @@ console.log('== Foxy 0.0.1-20f1709：符号类型与主题背景 ==');
   for (const field of ['backgroundBlurRadius', 'keyboardBackgroundScale', 'wholeKeyboardImage', 'candidateBarImageTransform']) {
     ok(badValidation.warnings.some(m => m.includes(field)), field + ' 错误有明确提示');
   }
+}
+
+console.log('== bdb2285 原生布局与候选 ==');
+{
+  for (const [directory, embedded] of [['layouts', FE.DEFAULT_PROFILE_TEXT], ['popups', FE.DEFAULT_POPUP_TEXT]]) {
+    eq(embedded, fs.readFileSync(path.join(__dirname, '..', 'builtins', directory, 'default.json'), 'utf8').replace(/\r\n?/g, '\n'), directory + ' 内置数据与离线打包内容一致');
+  }
+  const rows = ref => ({sections: [{type:'rows', rows:[[{ref}]]}]});
+  const document = {layouts: {default: rows('rime.a'), luna: rows('rime.b'), '朙月': rows('rime.c'), numpad: rows('rime.d')}};
+  const status = {schemaId:'luna', schemaName:'朙月', ascii_mode:false};
+  eq(FE.compileLayout(document, 'default', {status}).resolvedName, 'luna', '方案 ID 优先');
+  eq(FE.compileLayout(document, 'default', {status:{schemaId:'absent', schemaName:'朙月'}}).resolvedName, '朙月', '没有同 ID 布局时匹配方案名称');
+  eq(FE.compileLayout(document, 'default', {status:{schemaName:'absent'}}).resolvedName, 'default', '没有匹配方案时用 default');
+  eq(FE.compileLayout(document, 'numpad', {status}).resolvedName, 'numpad', '显式布局不被方案抢占');
+  eq(FE.compileLayout(document, 'missing', {status}).resolvedName, 'luna', '显式布局不存在时尝试方案 ID');
+  eq(FE.compileLayout(document, 'default', {status, noVariants:true}).resolvedName, 'default', '结构编辑固定于选中的布局');
+  document.layouts.luna.variants = [{when:{rime:{ascii_mode:true}}, layout:'default'}];
+  eq(FE.compileLayout(document, 'default', {status:{...status, ascii_mode:true}}).resolvedName, 'default', '方案初选后变体指回 default 不再次按方案路由');
+  document.layouts.luna.override = {sidePaddingDp:5, bottomPaddingDp:9};
+  document.layouts.luna.split = Object.assign(rows('rime.e'), {override:{bottomPaddingDp:0}});
+  const original = JSON.stringify(document);
+  const split = FE.compileLayout(document, 'default', {status, split:true});
+  eq(split.sections[0].rows[0].keys[0].placement.ref, 'rime.e', '先选方案，再取该方案 split');
+  eq(split.fragment.override, {sidePaddingDp:5, bottomPaddingDp:0}, 'split 几何继承基础 override，保留本地零覆盖');
+  eq(JSON.stringify(document), original, '编译和覆盖合并不改动原始布局');
+  document.layouts.luna.split.sections = [{type:'grid',columns:1,rows:1,keys:[{ref:'rime.e',column:1,row:0}]}];
+  const fallback = FE.compileLayout(document, 'default', {status, split:true});
+  ok(fallback.ok && !fallback.split && fallback.issues.some(issue => issue.code === 'invalid-split'), '无效 split 回退常规，不隐藏原文件校验错误');
+  eq(fallback.sections[0].rows[0].keys[0].placement.ref, 'rime.b', '回退仍来自已解析的方案布局');
+
+  const base = {locked:{label:'L',icon:'shift'}, off:{icon:'return'}, oneshot:{label:'S'}};
+  const local = {keys:{modifier:{ref:'foxy.Shift',modifierStates:base}}, layouts:{default:rows('modifier')}};
+  const effective = FE.evalPlacement({ref:'modifier',override:{modifierStates:{locked:{icon:null},off:null}}, modifierStates:{oneshot:{icon:'enter'}}}, FE.NEUTRAL_STATUS, FE.scopeFrom(local)).eff.modifierStates;
+  eq(effective, {locked:{label:'L',icon:null},oneshot:{label:'S',icon:'enter'}}, '修饰状态跨引用、override 与直接字段逐槽合并，null 只删指定槽或图标');
+  eq(base.off, {icon:'return'}, '修改状态不污染共享键');
+  eq(FE.mergePatch({colors:{states:{pressed:{text:'#123456'}}}}, {colors:{states:{pressed:null}}}).colors.states.pressed, null, 'null 清空颜色状态，不恢复旧颜色');
+
+  const popup = {schemas:{default:{q:{shifted:['D']}, x:['default-array']}, luna:{q:['q','Q'],x:{normal:['x']}}}};
+  eq(FE.popupCandidates(popup,'luna','q',true), ['q','Q'], '方案裸数组不被 default.shifted 抢占');
+  eq(FE.popupCandidates(popup,'luna','x',true), ['default-array'], '默认组裸数组参与 shifted 回退');
+  popup.schemas.luna.q = {shifted:null};
+  eq(FE.popupCandidates(popup,'luna','q',true), null, '显式 null 禁止回退');
+  eq(FE.popupCandidateSummary('Q'), '按键 “Q”', '单个可打印 ASCII 通过 Rime 发键');
+  eq(FE.popupCandidateSummary('QQ'), '上屏 “QQ”', '多字符候选直接上屏');
+  const refs = {schemas:{default:{q:[{action:'shared'},{macro:'sequence'},{ref:'accent'},{ref:'rime.q'}]}}};
+  const defs = {actions:{shared:{type:'key',key:'A'}},macros:{sequence:['shared']},keys:{accent:{ref:'rime.a'}}};
+  eq(FE.validatePopupProfile(refs,defs), {errors:[],warnings:[]}, '候选解析自己的共享定义，与布局内部名字无关');
+  eq(JSON.parse(FE.serializePopupProfile(refs)).actions, undefined, '候选导出不内联共享定义');
+  eq(FE.classifyFoxyFile('{"type":"foxy.future","layouts":{"default":{}}}', 'layouts/future.json').kind, 'unknown', '显式未知文件类型不参加宽松目录推测');
+  const pkg = (path,data) => ({path, text:JSON.stringify(data)});
+  const plan = FE.planFolderImport([pkg('layouts/p.json',{layouts:{default:rows('alias')}}),pkg('definitions/default.json',{keys:{alias:{ref:'source'},source:{ref:'rime.a',longPress:{popupKey:'from.shared'}},unused:{ref:'rime.b',longPress:{popupKey:'unused'}}}}),pkg('popups/p.json',{schemas:{default:{'from.shared':['a']}}})]);
+  const matched = FE.buildProfileFromPlan(plan,'layouts/p.json').popupMatch;
+  ok(matched && matched.covered === 1 && matched.total === 1 && matched.entry.path === 'popups/p.json', '只通过被引用的共享链匹配弹出菜单，不计无关共享键');
 }
 
 console.log('\n结果: ' + passed + ' 通过, ' + failed + ' 失败');

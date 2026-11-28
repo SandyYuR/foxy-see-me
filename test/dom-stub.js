@@ -470,18 +470,20 @@ function buildSkeleton() {
         el('label', null, el('input', { type: 'checkbox', id: 'pt-ctrl' })),
         el('label', null, el('input', { type: 'checkbox', id: 'pt-alt' })),
         el('label', null, el('input', { type: 'checkbox', id: 'pt-meta' })),
+        el('details', {class:'pt-locks'}, ...['shift','ctrl','alt','meta'].map(name => el('input', {type:'checkbox', id:'pt-lock-' + name}))),
         el('label', null, el('input', { type: 'checkbox', id: 'pt-composing' })),
         el('label', null, el('input', { type: 'checkbox', id: 'pt-ascii' })),
         el('label', null, el('input', { type: 'checkbox', id: 'pt-disabled' })),
         el('label', null, el('input', { type: 'checkbox', id: 'pt-split' })),
         el('label', null, el('input', { type: 'checkbox', id: 'pt-landscape' })),
-        el('input', { type: 'text', id: 'pt-status-text' }),
-        el('span', { id: 'pt-options' }))),
+        el('input', { type: 'text', id: 'pt-schema-id', value: 'pinyin_simp' }),
+        el('input', { type: 'text', id: 'pt-status-text', value: '袖珍简化字拼音' }),
+        el('span', { id: 'pt-options' }), el('button', {id:'pt-clear-states'}))),
     el('div', { class: 'preview-toggles preview-toggles-geom' },
       /* 几何滑杆组：切到符号页时**整组隐藏**（深浅下拉不在这一层，故保留） */
       el('div', { class: 'pt-geom-sliders', id: 'pt-geom-sliders' },
         el('label', null,
-          el('input', { type: 'range', id: 'pt-height', value: '31' }),
+          el('input', { type: 'range', id: 'pt-height', value: '29' }),
           el('span', { id: 'pt-height-val' })),
         /* 按键外观三项（对照 App「设置 → 键盘外观」；见 foxy-render-spec.md §2.7）。
          * 范围与默认值必须与 index.html 一致，否则测试与真实页面行为会分叉。
@@ -500,12 +502,15 @@ function buildSkeleton() {
         /* 四个全局开关（对照 App「设置 → 主题效果」；SharedPreferences `foxy_theme`）。
          * 默认值与 index.html 必须一致：边框开、描边关、滑动提示三项开。 */
         el('label', null, el('input', { type: 'checkbox', id: 'pt-border', checked: 'checked' })),
+        el('label', null, el('input', { type: 'checkbox', id: 'pt-annotations' })),
+        el('label', null, el('input', {type:'number', id:'pt-main-label', min:'40', max:'80', step:'1', value:'56'}), el('span', {id:'pt-main-label-unit'}, '%')),
         el('label', null, el('input', { type: 'checkbox', id: 'pt-stroke' })),
         el('label', null, el('input', { type: 'checkbox', id: 'pt-swipe-hints', checked: 'checked' })),
         el('label', null, el('input', { type: 'checkbox', id: 'pt-hint-up', checked: 'checked' })),
         el('label', null, el('input', { type: 'checkbox', id: 'pt-hint-down', checked: 'checked' })),
         el('label', null, el('input', { type: 'checkbox', id: 'pt-hint-side', checked: 'checked' }))),
       /* 深浅键盘下拉：与主题页槽位联动，故**不**放进 pt-state-group（符号页也保留） */
+      el('select', { id: 'pt-toolbar-view' }, el('option', { value: 'main' }, '实机主栏')),
       el('select', { id: 'pt-theme' },
         el('option', { value: 'light' }, '浅色'),
         el('option', { value: 'dark' }, '深色')))
@@ -523,12 +528,12 @@ function buildSkeleton() {
   /* 标签栏：6 个按钮（布局编辑 / 按键定义 / 动作与宏 / 弹出菜单 / 主题 / 符号面板）。
    * 弹出菜单、主题、符号面板是另外几类文档，视觉上有分隔（各自带专用类）。
    * 布局 JSON 卡片在「布局编辑」页内，不是独立标签页——见 AGENT.md §5.4。 */
-  const tabs = el('div', { class: 'tabs' });
-  [['tab-layout', true, ''], ['tab-keys', false, ''], ['tab-actions', false, ''],
-    ['tab-popup', false, 'tab-popup'], ['tab-toolbar', false, ''],
-    ['tab-theme', false, 'tab-theme'],
-    ['tab-symbols', false, 'tab-symbols']].forEach(([t, active, extra]) => {
-    tabs.appendChild(el('button', { class: 'tab' + (extra ? ' ' + extra : ''), 'data-tab': t }));
+  const tabs = el('div', { class: 'tabs', role: 'tablist', 'aria-label': '编辑器功能' });
+  ['tab-layout', 'tab-keys', 'tab-actions', 'tab-popup', 'tab-toolbar', 'tab-theme', 'tab-symbols'].forEach(tabId => {
+    const active = tabId === 'tab-layout';
+    tabs.appendChild(el('button', { class: 'tab' + (active ? ' active' : ''), 'data-tab': tabId,
+      type: 'button', role: 'tab', id: tabId.replace('tab-', 'nav-'), 'aria-controls': tabId,
+      'aria-selected': String(active), tabindex: active ? '0' : '-1' }));
   });
 
   /* 布局编辑面板：与 index.html 相同的卡片顺序与标题 */
@@ -543,6 +548,7 @@ function buildSkeleton() {
       el('button', { id: 'layout-rename' }),
       el('button', { id: 'layout-del' })),
     el('div', { id: 'layout-settings', class: 'settings-block' },
+        el('div', { id: 'ls-geometry-scope' }),
       el('input', { id: 'ls-height-p', type: 'number' }),
       el('input', { id: 'ls-height-landscape', type: 'number' }),
       el('input', { id: 'ls-pad-side', type: 'number' }),
@@ -580,6 +586,8 @@ function buildSkeleton() {
       el('button', { id: 'op-folder-load' })),
     el('div', { id: 'op-folder-defs-row' },
       el('select', { id: 'op-folder-defs' })),
+    el('div', { id: 'op-folder-popup-row' },
+      el('select', { id: 'op-folder-popup' })),
     el('div', { id: 'op-folder-hint', class: 'form-row form-inline folder-hint' },
       el('span', { id: 'op-folder-hint-text', class: 'folder-hint-text' }),
       el('button', { id: 'op-folder-complete', class: 'mini-button attention' }, '选择文件夹…'),
@@ -691,12 +699,14 @@ function buildSkeleton() {
         el('button', { id: 'tb-export' }),
         el('button', { id: 'tb-reset' })),
       el('div', { id: 'tb-source', class: 'status dim' }),
+      el('div', { id: 'tb-compat', hidden:'hidden' }, el('button', {id:'tb-convert'})),
       el('label', { class: 'check' }, el('input', { id: 'tb-preview', type: 'checkbox', checked: 'checked' }))),
     el('details', { class: 'card', open: 'open' },
       el('summary', null, '出现哪些按钮'),
       el('div', { class: 'toolbar' },
         el('select', { id: 'tb-add-select' }),
-        el('button', { id: 'tb-add' })),
+        el('select', { id: 'tb-add-group' }, el('option', { value: 'main' }, '主栏'), el('option', { value: 'expanded' }, '展开组')),
+        el('button', { id: 'tb-add' }), el('button', { id: 'tb-create' })),
       el('div', { id: 'tb-main', class: 'tb-list' })),
     el('details', { class: 'card', open: 'open' },
       el('summary', null, '展开组'),
@@ -704,6 +714,8 @@ function buildSkeleton() {
     el('details', { class: 'card', open: 'open' },
       el('summary', null, '按钮名称'),
       el('div', { id: 'tb-labels' })),
+    el('details', { class: 'card', open: 'open' }, el('summary', null, '工具栏 JSON'),
+      el('button', { id: 'tb-json-apply' }), el('button', { id: 'tb-json-discard' }), el('textarea', { id: 'tb-json' })),
       el('div', { id: 'toolbar-file-status', class: 'file-save-status', role: 'status' }),
       el('div', { id: 'tb-status', class: 'status' }));
 
@@ -735,7 +747,8 @@ function buildSkeleton() {
       el('div', { id: 'th-colors' })),
     el('details', { class: 'card', open: 'open' },
       el('summary', null, '背景图片'),
-      el('div', { id: 'th-backgrounds' })),
+      el('button', { id: 'th-image-pick' }), el('input', { id: 'th-image-files', type: 'file' }),
+      el('div', { id: 'th-image-status' }), el('div', { id: 'th-backgrounds' })),
     el('details', { class: 'card', open: 'open' },
       el('summary', null, '按键分类配色'),
       el('div', { id: 'th-keytypes' })),
@@ -798,11 +811,16 @@ function buildSkeleton() {
       el('textarea', { id: 'sym-json', class: 'json-editor' }),
       el('div', { id: 'sym-json-status', class: 'status' })));
 
-  const workspace=el('div',{id:'editing-workspace',class:'editing-workspace'},previewPanel,el('aside',{id:'key-inspector',class:'key-inspector is-empty'}));
-  main.append(el('div',{id:'draft-recovery',hidden:'hidden'}),workspace,tabs,tabLayout,tabKeys,tabActions,tabPopup,tabToolbar,tabTheme,tabSymbols);
+  const workspace=el('div',{id:'editing-workspace',class:'editing-workspace'},previewPanel,tabs,el('aside',{id:'key-inspector',class:'key-inspector is-empty'}));
+  const navigator = el('nav', {class:'page-navigator'}, el('span',{id:'current-file'}), el('select',{id:'section-jump'}));
+  [tabLayout,tabKeys,tabActions,tabPopup,tabToolbar,tabTheme,tabSymbols].forEach(panel => {
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', panel.id.replace('tab-', 'nav-'));
+  });
+  main.append(el('div',{id:'draft-recovery',hidden:'hidden'}),workspace,navigator,tabLayout,tabKeys,tabActions,tabPopup,tabToolbar,tabTheme,tabSymbols);
   opCard.appendChild(el('div',{id:'layout-file-status'}));
   layoutJsonCard.open=true;layoutJsonCard.id='layout-json-card';
-  const stateControls=el('details',{id:'preview-state-controls',class:'preview-control-group'},el('summary',null,'状态模拟'));
+  const stateControls=el('details',{id:'preview-state-controls',class:'preview-control-group'},el('summary',null,'状态模拟',el('span',{id:'pt-state-summary'})));
   stateControls.appendChild(pToolbar.querySelector('.preview-toggles'));pToolbar.appendChild(stateControls);
   const appearanceControls=el('details',{class:'preview-control-group'},el('summary',null,'预览外观'));
   appearanceControls.appendChild(pToolbar.querySelector('.preview-toggles-geom'));pToolbar.appendChild(appearanceControls);
