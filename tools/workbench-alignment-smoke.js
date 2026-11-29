@@ -40,6 +40,57 @@ run(async ({ev, send, sleep, ready, errors, root}) => {
       label + '：两侧上角露出舞台底色，顶部中央仍绘制键盘（' + colors.join(' / ') + '）');
   }
   await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  for (const theme of ['light', 'dark']) {
+    check(await page(theme => {
+      document.getElementById('site-theme-' + theme).click();
+      function background(element) {
+        for (let ancestor = element; ancestor; ancestor = ancestor.parentElement) {
+          const color = getComputedStyle(ancestor).backgroundColor;
+          if (color !== 'rgba(0, 0, 0, 0)') return color;
+        }
+      }
+      return ['.preview-panel[open]', '#tab-layout .module-file-card[open]'].every(selector => {
+        const card = document.querySelector(selector), heading = card.querySelector(':scope > summary');
+        return background(heading) === background(card) && background(heading.nextElementSibling) === background(card);
+      });
+    }, theme), theme + '：预览与布局文件的展开标题行共用卡片底色');
+  }
+  await page(() => document.getElementById('site-theme-auto').click());
+  for (const width of [1440, 390, 320]) {
+    const mobile = width < 600;
+    await send('Emulation.setDeviceMetricsOverride', {width, height:900, deviceScaleFactor:1, mobile});
+    await send('Emulation.setTouchEmulationEnabled', {enabled:mobile});
+    await page(() => { window.scrollTo(0, 0); FE.renderPreviewOnly(); });
+    await sleep(170);
+    const selectors = ['#preview-panel-title', '#preview-state-controls > summary', '#preview-appearance-controls > summary'];
+    const positions = () => page(selectors => selectors.map(selector => document.querySelector(selector).getBoundingClientRect().toJSON()), selectors);
+    const baseline = await positions();
+    for (const index of [1, 2]) {
+      const {left, top, width:buttonWidth, height} = baseline[index];
+      const point = {x:left + buttonWidth / 2, y:top + height / 2};
+      async function activateAtBaseline() {
+        if (mobile) {
+          await send('Input.dispatchTouchEvent', {type:'touchStart', touchPoints:[point]});
+          await send('Input.dispatchTouchEvent', {type:'touchEnd', touchPoints:[]});
+        } else {
+          await send('Input.dispatchMouseEvent', {type:'mousePressed', button:'left', clickCount:1, ...point});
+          await send('Input.dispatchMouseEvent', {type:'mouseReleased', button:'left', clickCount:1, ...point});
+        }
+      }
+      await activateAtBaseline();
+      const opened = await page(selector => {
+        const summary = document.querySelector(selector), panel = summary.parentElement;
+        return panel.open && summary.nextElementSibling.getBoundingClientRect().top >= summary.getBoundingClientRect().bottom;
+      }, selectors[index]);
+      assert.deepEqual(await positions(), baseline, width + 'px 展开时标题与两个入口不移动');
+      await activateAtBaseline();
+      check(opened && !await page(selector => document.querySelector(selector).parentElement.open, selectors[index]),
+        width + 'px ' + (index === 1 ? '状态' : '预览外观') + '展开不移位，原位再次点击收起');
+    }
+  }
+  await send('Emulation.setTouchEmulationEnabled', {enabled:false});
+  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
+  await sleep(170);
   const ids = () => page(() => Array.from(document.querySelectorAll('#preview-toolbar .kbt-chip'), node => node.dataset.toolbarBtn));
   check((await ids()).join() === 'schema,deploy,settings,clipboard,text_services,keyboard_tools,rime_switches,hide_keyboard', '首次打开只绘制 APK 内置主栏');
   await checkUpperCorners('原生主栏');

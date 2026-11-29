@@ -311,8 +311,7 @@ FE.validateThemeProfile = function (p) {
      * 直接返回 **null** = 整份主题**无效**；再叠加扫描条件要求 name 非空
      * （`uk.java:25-39`），空 name 的主题在手机上根本不生效。
      * 基线 §1.1.1 也明确"编辑器应把空 name 判为错误"。 */
-    err('name 缺失或为空 —— App 的扫描条件要求 name 去空白后非空（空 name 的主题不会被加载），' +
-      '且文件名 = name 转义 + .json');
+    err('请填写主题名称（name），否则 Foxy 不会加载该主题。');
   }
 
   ['light', 'dark'].forEach(function (slot) {
@@ -322,7 +321,7 @@ FE.validateThemeProfile = function (p) {
        * （`uk.java:100` / `:104`）—— **键缺失会抛异常**，被 `uk.e()` 的 catch
        * 吞掉后返回 null = 整份主题**失效**。它**不会**回退内置默认主题
        * （回退内置只发生在"字段缺"和"槽位对象为空"这两层，见 `uk.d`）。 */
-      err(slot + ' 槽位缺失 —— App 用 getJSONObject 读取，缺键会抛异常导致整份主题失效（不会回退内置默认）');
+      err('缺少 ' + slot + ' 配色会使整份主题失效。要用内置颜色，可在主题 JSON 中添加 "' + slot + '": {}。');
       return;
     }
     if (!FE.isPlainObject(s)) { err(slot + ' 必须是对象'); return; }
@@ -341,8 +340,7 @@ FE.validateThemeProfile = function (p) {
      * （`uk.java:112`，入参来自 `uk.c:100/104` 的 getJSONObject("light"/"dark")）。
      * 所以放在顶层等于白写：手机上不生效。编辑器把它保留在文件里（是用户数据），
      * 但要明确提示它无效，别让用户以为配上了。 */
-    warn('顶层 keyTypes **不会被 App 读取**（App 只在 light / dark 槽位内读 keyTypes）' +
-      '—— 该配置在手机上不生效，请移到对应槽位里');
+    warn('顶层 keyTypes 不会生效，请移到 light 或 dark 配色里。');
     checkKeyTypes(p.keyTypes, 'keyTypes', err, warn);
   }
   return { errors: errors, warnings: warnings };
@@ -722,6 +720,7 @@ function colorRow(labelText, titleText, get, set) {
   var inp = h('input', {
     type: 'text', class: 'mini-input color-input', spellcheck: 'false',
     value: cur != null ? String(cur) : '',
+    'aria-label': (titleText || labelText).split('（')[0] + ' · ' + labelText,
     placeholder: '取色 / #RRGGBB',
     'data-jscolor': '{}'
   });
@@ -825,6 +824,10 @@ function keyTypeGetSet(group, field) {
 function renderThemeColors() {
   var host = $('th-colors');
   if (!host) return;
+  var expanded = {};
+  Array.prototype.forEach.call(host.querySelectorAll('[data-palette-group]'), function (group) {
+    expanded[group.getAttribute('data-palette-group')] = group.open;
+  });
   clearEl(host);
   if (!FE.isPlainObject(tp())) {
     host.appendChild(h('div', { class: 'th-slot-hint' },
@@ -839,13 +842,27 @@ function renderThemeColors() {
     return;
   }
   host.appendChild(h('div', { class: 'th-slot-hint' },
-    '正在编辑'+(state.themeSlot==='dark'?'深色':'浅色')+'配色。留空使用默认或继承颜色。'));
-  var grid = h('div', { class: 'th-color-grid' });
-  FE.THEME_COLOR_FIELDS.forEach(function (f) {
-    var gs = slotGetSet(f);
-    grid.appendChild(colorRow(f, FIELD_DOC[f], gs[0], gs[1]));
+    (state.themeSlot === 'dark' ? '深色' : '浅色') + ' · 常用键盘色（留空使用默认或继承色）'));
+  var groups = [
+    ['common', '', /^(keyboardColor|altKeyboardColor|keyTextColor|keyHintTextColor|keyBackgroundColor)$/],
+    ['keys', '按键反馈与方向提示', /^(key|waterRipple)/],
+    ['candidates', '候选栏与预编辑', /^(candidate|preedit)/],
+    ['popup', '弹出气泡', /^popup/],
+    ['tools', '工具栏、符号、语音与强调色', /.*/]
+  ];
+  var remaining = FE.THEME_COLOR_FIELDS.slice();
+  groups.forEach(function (group) {
+    var fields = remaining.filter(function (field) { return group[2].test(field); });
+    remaining = remaining.filter(function (field) { return !group[2].test(field); });
+    var grid = h('div', { class: 'th-color-grid' });
+    fields.forEach(function (field) {
+      var access = slotGetSet(field);
+      grid.appendChild(colorRow(field, FIELD_DOC[field], access[0], access[1]));
+    });
+    if (!group[1]) host.appendChild(grid);
+    else host.appendChild(h('details', { class: 'module-more', 'data-palette-group': group[0], open: expanded[group[0]] },
+      h('summary', null, group[1] + ' · ' + fields.length + ' 色'), grid));
   });
-  host.appendChild(grid);
 }
 
 /* ---------------- 渲染：背景图片及裁剪参数 ---------------- */
@@ -998,14 +1015,21 @@ function renderThemeKeyTypes() {
 
 /* ---------------- 渲染：校验 ---------------- */
 function renderThemeValidation() {
-  var host = $('th-validation');
+  var host = $('th-validation'), count = $('th-validation-count');
   if (!host) return;
+  var previous = host.querySelector('details');
   clearEl(host);
   if (!FE.isPlainObject(tp())) {
-    host.appendChild(h('span', { class: 'st-ok' }, '尚未导入主题（未导入不影响预览与其它编辑功能）'));
+    if (count) { count.textContent = ''; count.className = ''; }
+    host.appendChild(h('span', null, '尚未导入主题。'));
     return;
   }
   var v = FE.validateThemeProfile(tp());
+  if (count) {
+    if (v.errors.length && !count.classList.contains('st-error')) host.parentNode.open = true;
+    count.className = v.errors.length ? 'st-error' : v.warnings.length ? 'st-warn' : '';
+    count.textContent = v.errors.length ? '· ' + v.errors.length + ' 个错误' : v.warnings.length ? '· ' + v.warnings.length + ' 个提示' : '';
+  }
   var parts = [];
   if (v.errors.length) parts.push(h('span', { class: 'st-error' }, '✗ ' + v.errors.length + ' 个错误'));
   if (v.warnings.length) parts.push(h('span', { class: 'st-warn' }, '⚠ ' + v.warnings.length + ' 个提示'));
@@ -1015,14 +1039,15 @@ function renderThemeValidation() {
   parts.push(' · 字段 ' + FE.THEME_COLOR_FIELDS.filter(function (f) {
     var s = tp()[state.themeSlot || 'light'];
     return FE.isPlainObject(s) && s[f] != null;
-  }).length + ' / 26');
+  }).length + ' / ' + FE.THEME_COLOR_FIELDS.length);
   host.appendChild(h('span', null, parts));
-  var det = h('details', { class: 'meta-details' });
-  det.appendChild(h('summary', null, '校验详情'));
+  if (v.errors.length) host.appendChild(h('div', { class: 'st-error' }, v.errors[0]));
+  if (v.errors.length < 2 && !v.warnings.length) return;
+  var det = h('details', { class: 'module-more', open: previous && previous.open });
+  det.appendChild(h('summary', null, v.errors.length ? '其余校验详情' : '查看提示'));
   var list = h('ul', { class: 'meta-list' });
-  v.errors.forEach(function (m) { list.appendChild(h('li', { class: 'st-error' }, m)); });
+  v.errors.slice(1).forEach(function (m) { list.appendChild(h('li', { class: 'st-error' }, m)); });
   v.warnings.forEach(function (m) { list.appendChild(h('li', { class: 'st-warn' }, m)); });
-  if (!v.errors.length && !v.warnings.length) list.appendChild(h('li', { class: 'st-ok' }, '没有发现问题'));
   det.appendChild(list);
   host.appendChild(det);
 }
@@ -1051,6 +1076,7 @@ function renderThemeToolbar() {
   if (nm && document.activeElement !== nm) nm.value = FE.isPlainObject(tp()) && tp().name != null ? String(tp().name) : '';
   var au = $('th-author');
   if (au && document.activeElement !== au) au.value = FE.isPlainObject(tp()) && tp().author != null ? String(tp().author) : '';
+  if (FE.refreshThemeNameHint) FE.refreshThemeNameHint();
 }
 
 /* 渲染后把 jscolor 实例装到本页的颜色输入框上 —— **这一步不能省**。
@@ -1278,7 +1304,8 @@ function initThemeTab() {
     var nameHint = h('span', { class: 'status dim', id: 'th-name-file' });
     nameInp.parentNode.appendChild(nameHint);
     var refreshNameHint = function () {
-      var v = FE.isPlainObject(tp()) && typeof tp().name === 'string' ? tp().name : '';
+      if (!FE.isPlainObject(tp())) { nameHint.textContent = ''; return; }
+      var v = typeof tp().name === 'string' ? tp().name : '';
       if (v.trim() === '') {
         nameHint.textContent = '请填写主题名称，Foxy 才能识别该主题。';
         return;

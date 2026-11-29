@@ -62,20 +62,17 @@ const SHOT_DIR = path.join(ROOT, '.site-theme-preview');
   ok(/(^|\s)site-auto(\s|$)/.test(initCls), '默认 <html> 带 site-auto（自动跟随系统）: ' + initCls);
   const autoActive = await page.evaluate(() => document.getElementById('site-theme-auto').classList.contains('active'));
   ok(autoActive, '默认自动按钮高亮');
-  const ghInH1 = await page.evaluate(() => {
-    const t = document.getElementById('repo-title-link');
-    const g = document.getElementById('repo-link');
-    return !!t && !!g && g.parentNode === t.parentNode && g.parentNode.tagName === 'H1';
-  });
-  ok(ghInH1, 'GitHub 图标按钮与标题链接同处一个 h1');
+  const ghInMenu = await page.evaluate(() => !!document.querySelector('h1 #repo-title-link') && !!document.querySelector('#workspace-options #repo-link'));
+  ok(ghInMenu, '项目链接保留，反馈与网页配色位于工作区选项');
   const ghText = await page.evaluate(() => (document.getElementById('repo-link').textContent || '').trim());
-  ok(ghText === '', 'GitHub 图标按钮无文字');
+  ok(ghText.includes('反馈'), '项目入口有可读的名称');
   const btnTexts = await page.evaluate(() => ['site-theme-auto', 'site-theme-light', 'site-theme-dark']
     .map(id => (document.getElementById(id).textContent || '').trim()));
   ok(btnTexts.every(t => t === ''), '三个配色按钮都无文字: ' + JSON.stringify(btnTexts));
   await page.locator('.topbar').screenshot({ path: path.join(SHOT_DIR, 'topbar-dark.png') });
 
   /* ---- 切亮色 ---- */
+  await page.click('#workspace-options > summary');
   await page.click('#site-theme-light');
   await page.waitForTimeout(300);
   const lightCls = await page.evaluate(() => document.documentElement.className);
@@ -96,6 +93,7 @@ const SHOT_DIR = path.join(ROOT, '.site-theme-preview');
   ok(/(^|\s)site-light(\s|$)/.test(afterReload), '刷新后仍是 site-light（持久化生效）: ' + afterReload);
 
   /* ---- 切暗色 ---- */
+  await page.click('#workspace-options > summary');
   await page.click('#site-theme-dark');
   await page.waitForTimeout(300);
   const darkBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);

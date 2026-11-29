@@ -17,7 +17,7 @@ require('./browser-harness').run(async({send,ev,ready,sleep,root,errors})=>{
   await ev('FE.renderPreviewOnly()');
   ok(await ev("document.querySelector('#op-import').closest('#tab-layout')!==null && !document.querySelector('.topbar #op-import')"),'文件入口保留在布局页');
   ok(await ev("document.querySelector('#draft-save-status').closest('.topbar-subline')!==null"),'保存提示与副标题同一行');
-  ok(await ev("document.getElementById('draft-save-status').textContent==='草稿已保存到浏览器'"),'启动完成后保存成功状态可见');
+  ok(await ev("document.getElementById('draft-save-status').textContent==='草稿已暂存' && document.getElementById('draft-save-status').title.includes('浏览器')"),'简短保存状态可见，提示说明仅保存在浏览器');
   await shot('desktop-initial');
   await ev("ui.click('#preview-kb .kb-key')");
   ok(await ev("!document.getElementById('key-inspector').hidden && !document.querySelector('dialog[open]')"),'点键打开侧栏');
@@ -103,7 +103,7 @@ require('./browser-harness').run(async({send,ev,ready,sleep,root,errors})=>{
   }
   await send('Emulation.setDeviceMetricsOverride',{width:393,height:851,deviceScaleFactor:1,mobile:true});
   await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
-  await ev("document.querySelector('#layout-sections .chip').scrollIntoView({block:'center'});window.beforeTouch=JSON.stringify(FE.state.profile)");
+  await ev("FE.revealDetails(document.querySelector('#layout-sections .chip'));document.querySelector('#layout-sections .chip').scrollIntoView({block:'center'});window.beforeTouch=JSON.stringify(FE.state.profile)");
   await sleep(100);
   const pt=await ev("(()=>{let r=document.querySelector('#layout-sections .chip').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()");
   const scrollBefore=await ev('scrollY');

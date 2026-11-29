@@ -238,7 +238,7 @@ FE.validateSymbolProfile = function (kind, p) {
     return { errors: errors, warnings: warnings };
   }
   if (!groups.length) {
-    errors.push('groups 必须是非空数组（空文件在 App 端会抛 empty catalog）');
+    errors.push('分组列表（groups）不能为空，请先新建一个分组。');
     return { errors: errors, warnings: warnings };
   }
   var multiLine = Array.isArray(p) ? false : (p.multiLine === true || p.multiLine === 'true');
@@ -268,7 +268,7 @@ FE.validateSymbolProfile = function (kind, p) {
   if (badNames.length) errors.push(badNames.join('、') + ' 的 names 不是对象（应为 {"zh":"…"}）');
   if (badSymbols.length) errors.push(badSymbols.join('、') + ' 的 symbols 不是数组');
   if (dropped.length) {
-    warnings.push(dropped.join('、') + ' 的 names 或 symbols 为空 —— App 端会**整组静默丢弃**');
+    warnings.push(dropped.join('、') + ' 缺少组名或条目，Foxy 不会显示这些分组。');
   }
   if (missingZh.length) {
     warnings.push(missingZh.join('、') + ' 缺少 zh 组名（App 会走语言回退链取第一个可用的名字）');
@@ -279,9 +279,7 @@ FE.validateSymbolProfile = function (kind, p) {
      *（ly.java:206、y9.java:19），z9 会把文字整体缩放到 `min(1, 宽比, 高比)`
      *（z9.java:102-105、259）—— 条目仍完整可见，只是小到难认。
      * 基线 §2.5 的"裁切"表述与 z9 实现不符，此处按实机行为描述。 */
-    warnings.push('multiLine 为 false 但有 ' + multi + ' 个多字符条目（如「' +
-      symEllipsis(multiSample, 12) + '」）：App 端格子固定 40dp 高，这类条目会被**等比缩小**' +
-      '到很小，建议开启“每行显示一项”，增加文字可用宽度');
+    warnings.push('有 ' + multi + ' 个多字符条目（如「' + symEllipsis(multiSample, 12) + '」）。每行六格会缩小文字，可在「面板选项」开启“每行显示一项”。');
   }
   return { errors: errors, warnings: warnings };
 };
@@ -422,7 +420,6 @@ FE.restoreSymbolJsonDrafts = function (drafts) {
   renderSymJson(true);
 };
 var symInited = false;
-var pathHintEl = null;
 
 /* 懒建我自己的状态槽（不依赖 app.js 预置）：
  *   symbolKind            当前类别（symbols / emoji / kaomoji）
@@ -547,19 +544,12 @@ function renderSymToolbar() {
  * 关键一句是「需在设置里选中才生效」—— layouts/popups 是外部优先、assets 回退，
  * 符号三目录**相反**：默认只读 APK assets，放同名文件不会自动覆盖内置。 */
 function renderSymPathHint() {
-  var status = $('sym-status');
-  if (!status || !status.parentNode) return;
-  if (!pathHintEl || !pathHintEl.parentNode) {
-    pathHintEl = h('div', { class: 'status dim' });
-    status.parentNode.appendChild(pathHintEl);
-  }
+  var pathHintEl = $('sym-install');
+  if (!pathHintEl) return;
   clearEl(pathHintEl);
   var meta = FE.symbolKindMeta(state.symbolKind);
-  var box = h('div');
-  box.appendChild(h('div', null, '导出后放入 ',
-    h('code', null, 'foxy/frontend/' + meta.dir + '/'), '，再在 Foxy「设置 → 符号布局」中选中。'));
-  box.appendChild(h('div', null, '当前文件：'+symFileName()+'。同名文件不会自动替换内置内容。'));
-  pathHintEl.appendChild(box);
+  pathHintEl.appendChild(h('div', null, '导出后放入 ', h('code', null, 'foxy/frontend/' + meta.dir + '/'),
+    '，再在 Foxy「设置 → 符号布局」中选中。同名文件不会自动替换内置内容。'));
 }
 
 /* 搜索用匹配文本：组名（三语全部）+ 全部条目内容 */
@@ -585,7 +575,7 @@ function renderSymGroupList() {
   if (FE.appendMatchHint) FE.appendMatchHint(host, idx.length, groups.length, filter, '分组');
   if (!groups.length) {
     host.appendChild(h('div', { class: 'status' },
-      '该类别还没有分组。用上方「新建分组」添加；一个分组 = 一个名字 + 一串条目。'));
+      '还没有分组。输入组名后点「新建分组」。'));
     return;
   }
   if (!idx.length) return;
@@ -602,7 +592,7 @@ function symGroupCard(gi, g, displayName, openSet) {
   var langs = FE.isPlainObject(g.names) ? Object.keys(g.names) : [];
   var empty = !count || !langs.length;
   var badge = h('span', { class: 'def-badges' + (empty ? ' st-warn' : '') },
-    (empty ? '⚠ ' : '') + count + ' 条 · 组名 ' + (langs.length ? langs.join('/') : '（空，会被丢弃）'));
+    count + ' 条' + (empty ? ' · ' + (!langs.length ? '缺少组名' : '没有条目') + '，Foxy 不会显示' : ''));
   return FE.collapsibleDefItem(displayName, badge, openSet, {
     extraClass: 'sym-group-card',
     summaryTitle: '展开并编辑分组「' + displayName + '」',
@@ -640,7 +630,7 @@ function buildSymGroupEditor(gi, g, displayName) {
     var inp = h('input', {
       type: 'text', class: 'mini-input', 'data-lang': lang,
       value: FE.isPlainObject(g.names) && g.names[lang] != null ? String(g.names[lang]) : '',
-      placeholder: lang
+      placeholder: lang, 'aria-label': displayName + '的 ' + lang + ' 组名'
     });
     inp.addEventListener('change', function () {
       smutate(function () {
@@ -819,31 +809,32 @@ function buildSymGroupEditor(gi, g, displayName) {
 
 /* 校验 + 概览：组数 / 条目数 / multiLine 语义 / 可读性警告 */
 function renderSymStatus() {
-  var host = $('sym-status');
+  var host = $('sym-checks');
   if (!host) return;
   var profile = sp();
   var v = FE.validateSymbolProfile(state.symbolKind, profile);
   var groups = profile.groups || [];
   var total = 0;
   groups.forEach(function (g) { total += (g.symbols || []).length; });
+  var previous = host.querySelector('details');
   clearEl(host);
   host.className = 'status';
   var parts = [];
   if (v.errors.length) parts.push(h('span', { class: 'st-error' }, '✗ ' + v.errors.length + ' 个错误'));
   if (v.warnings.length) parts.push(h('span', { class: 'st-warn' }, (parts.length ? ' ' : '') + '⚠ ' + v.warnings.length + ' 个提示'));
   if (!v.errors.length && !v.warnings.length) parts.push(h('span', { class: 'st-ok' }, '✓ 校验通过'));
-  parts.push(' · ' + FE.symbolKindMeta(state.symbolKind).label + ' · ' + groups.length + ' 组 · ' + total + ' 条');
-  parts.push(' · ' + (profile.multiLine === true ? '每行 1 格' : '每行 6 格') + ' · 文字单行自动缩小');
+  parts.push(' · ' + groups.length + ' 组 · ' + total + ' 条');
   host.appendChild(h('span', null, parts));
   if (state.symbolLegacy && state.symbolLegacy[state.symbolKind]) {
-    host.appendChild(h('div', { class: 'st-warn' }, '⚠ 本文件是旧格式（顶层数组），加载时已按 multiLine=false 处理'));
+    host.appendChild(h('div', { class: 'st-warn' }, '旧格式文件已按每行 6 格载入。'));
   }
-  var det = h('details', { class: 'meta-details' });
-  det.appendChild(h('summary', null, '校验详情（' + v.errors.length + ' 错误 / ' + v.warnings.length + ' 提示）'));
+  if (v.errors.length) host.appendChild(h('div', { class: 'st-error' }, v.errors[0]));
+  if (v.errors.length < 2 && !v.warnings.length) return;
+  var det = h('details', { class: 'module-more', open: previous && previous.open });
+  det.appendChild(h('summary', null, v.errors.length ? '其余校验详情' : '查看提示'));
   var list = h('ul', { class: 'meta-list' });
-  v.errors.forEach(function (m) { list.appendChild(h('li', { class: 'st-error' }, m)); });
+  v.errors.slice(1).forEach(function (m) { list.appendChild(h('li', { class: 'st-error' }, m)); });
   v.warnings.forEach(function (m) { list.appendChild(h('li', { class: 'st-warn' }, m)); });
-  if (!v.errors.length && !v.warnings.length) list.appendChild(h('li', { class: 'st-ok' }, '没有发现问题'));
   det.appendChild(list);
   host.appendChild(det);
 }
@@ -906,7 +897,6 @@ FE.loadSymbolProfileText = function (text, kind, fileName) {
 };
 
 function symExport() {
-  var meta = FE.symbolKindMeta(state.symbolKind);
   var text = FE.serializeSymbolProfile(sp(), state.symbolKind);
   var name = symFileName();
   if (typeof Blob !== 'function' || typeof URL === 'undefined' || !URL.createObjectURL) return;
@@ -921,8 +911,7 @@ function symExport() {
     if (a.remove) a.remove();
   }, 500);
   if(FE.noteFileExport)FE.noteFileExport(state.symbolKind);
-  setSymStatus('已生成下载 ' + name + '（' + meta.label + '）。放到 ' +
-    '<外部存储>/foxy/frontend/' + meta.dir + '/ 后，需在「设置 → 符号布局」里选中才生效。', 'ok');
+  setSymStatus('已生成下载 ' + name + '。安装方法见「示例与安装位置」。', 'ok');
 }
 
 /* ================================================================
@@ -950,7 +939,7 @@ function initSymbolsTab() {
     if (ex) ex.value = state.symbolKind;
     renderSymbolsTab();
     if (FE.renderPreviewOnly) FE.renderPreviewOnly();
-    setSymStatus('已切换到 ' + FE.symbolKindMeta(state.symbolKind).label + '。', '');
+    setSymStatus('', '');
   });
 
   /* multiLine 开关（§2.5）：改完立刻重渲染 —— 预览格数随之切换 */

@@ -191,9 +191,10 @@ FE.renderBatchTools = function() {
   if(host.hidden)return;
   var tools=h('div',{class:'toolbar batch-buttons'});
   function button(label,run,disabled){return h('button',{type:'button',class:'mini-button',disabled:!!disabled,onclick:run},label);}
-  tools.appendChild(button(state.batchMode?'完成多选':'多选 / 批量粘贴',function(){leave(function(){
+  var toggle=button(state.batchMode?'完成多选':'多选',function(){leave(function(){
     state.batchMode=!state.batchMode;state.batchKeys=[];state.batchTarget=null;state.sel=null;state.batchMessage='';refresh();
-  });}));
+  });});
+  toggle.title='选择多个键，复制或粘贴外观和手势';toggle.setAttribute('aria-pressed',String(!!state.batchMode));tools.appendChild(toggle);
   if(state.batchMode){
     tools.appendChild(button('全选当前布局',function(){
       var c=FE.compileLayout(state.profile,state.layoutName,{status:state.status,split:state.splitMode});

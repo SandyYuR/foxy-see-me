@@ -7,7 +7,7 @@ require('./browser-harness').run(async({send,ev,sleep,root,errors})=>{
   await ev(`window.batchUi={
     button:(name,root=document)=>Array.from(root.querySelectorAll('button')).find(b=>b.textContent.trim()===name),
     keys:()=>Array.from(document.querySelectorAll('#preview-kb button.kb-key')),
-    start:()=>batchUi.button('多选 / 批量粘贴').click(),
+    start:()=>batchUi.button('多选').click(),
     set:(el,value)=>{el.value=value;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));}
   };
   FE.applyProfileText(JSON.stringify({type:'foxy.keyboard-layout',keys:{

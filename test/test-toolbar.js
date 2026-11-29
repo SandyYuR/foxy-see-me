@@ -22,6 +22,7 @@ FE.h = (tag, attrs, ...kids) => {
     }
   });
   const node = el(tag, attributes, ...kids);
+  if (attributes.disabled) node.disabled = true;
   events.forEach(([type, fn]) => node.addEventListener(type, fn));
   return node;
 };
@@ -75,6 +76,13 @@ function install(doc) {
 function exported() { return JSON.parse(FE.exportToolbarText()); }
 function labelInput(id) { return $('tb-labels').querySelectorAll('input').find(input => input.getAttribute('data-tb-label') === id); }
 function editLabel(id, value) { const input = labelInput(id); input.value = value; input._fire('change'); }
+function rows(group = 'main') { return $('tb-' + group).querySelectorAll('.tb-row'); }
+function startDrag(row) { row.querySelector('.tb-drag-handle')._fire('pointerdown', {button: 0, pointerId: 7, clientX: 25, clientY: 25}); }
+function dragEvent(type, hit) {
+  document.elementFromPoint = () => hit;
+  try { document.dispatchEvent({type, pointerId: 7, clientX: 30, clientY: 75}); }
+  finally { delete document.elementFromPoint; }
+}
 check('完整原始结构导入导出严格相等，且不修改输入', () => {
   const before = JSON.stringify(source), store = FE.toolbarStoreFromDoc(source, 'a.json');
   assert.deepStrictEqual(FE.toolbarDocFromStore(store), source);
@@ -140,8 +148,80 @@ check('移动、移除只改指定分组，不丢 actions、containers 或其它
 check('同 id 重复项按实际行移动，名称表只显示一个输入框', () => {
   install({ type: 'foxy.toolbar', toolbars: { main: ['a', 'a', 'b'], expanded: ['a'] }, buttons: { a: { label: '甲' }, b: { label: '乙' } } });
   assert.strictEqual($('tb-labels').querySelectorAll('input').length, 2);
-  $('tb-main').querySelectorAll('.tb-row')[1].querySelectorAll('button')[1].click();
+  const before = mutations;
+  rows()[0].querySelector('.tb-move-down').click();
+  assert.strictEqual(mutations, before);
+  rows()[1].querySelector('.tb-move-down').click();
   assert.deepStrictEqual(FE.state.toolbarConfig.main, ['a', 'b', 'a']);
+  assert(document.activeElement === rows()[2]);
+});
+check('两组不需切换整理模式，按原条件显示固定和排序控件', () => {
+  install(source);
+  assert.strictEqual($('tb-organize-main'), null);
+  assert.strictEqual($('tb-organize-expanded'), null);
+  assert.deepStrictEqual(rows().map(row => !!row.querySelector('.tb-pin')), [true, false, true]);
+  assert(rows('expanded').every(row => !row.querySelector('.tb-pin')));
+  assert(rows().concat(rows('expanded')).every(row => row.querySelector('.tb-drag-handle') && row.querySelectorAll('button').length === 4));
+});
+check('拖动重复 ID 按行命中，移动中不重绘，松手只保存一次', () => {
+  const file = clone(source);
+  file.toolbars.main = ['schema', '编辑', 'schema', 'custom_13'];
+  file.pins = {schema: 'left', custom_13: 'right'};
+  install(file);
+  const before = mutations, originalRows = rows();
+  startDrag(originalRows[2]);
+  dragEvent('pointermove', originalRows[1].querySelector('.tb-name'));
+  assert(originalRows[1].classList.contains('tb-drop-before'));
+  dragEvent('pointermove', originalRows[3].querySelector('.tb-name'));
+  assert(!originalRows[1].classList.contains('tb-drop-before'));
+  assert(originalRows[3].classList.contains('tb-drop-after'));
+  assert(rows()[2] === originalRows[2]);
+  assert.strictEqual(mutations, before);
+  assert.deepStrictEqual(exported(), file);
+  dragEvent('pointerup', originalRows[3]);
+  const expected = clone(file);
+  expected.toolbars.main = ['schema', '编辑', 'custom_13', 'schema'];
+  delete expected.pins.custom_13;
+  assert.deepStrictEqual(exported(), expected);
+  assert.strictEqual(mutations, before + 1);
+  assert(document.activeElement === rows()[3]);
+  assert(!originalRows[3].classList.contains('tb-drop-after'));
+});
+check('取消、跨组落点与中途重绘均不写入顺序或历史', () => {
+  install(source);
+  const before = mutations, original = rows()[0];
+  startDrag(original);
+  dragEvent('pointermove', rows()[1]);
+  dragEvent('pointercancel');
+  dragEvent('pointerup', rows()[1]);
+  assert(!original.classList.contains('tb-row-dragging'));
+  startDrag(original);
+  dragEvent('pointermove', rows('expanded')[1]);
+  dragEvent('pointerup', rows('expanded')[1]);
+  startDrag(original);
+  dragEvent('pointermove', rows()[1]);
+  FE.renderToolbarTab();
+  dragEvent('pointerup', rows()[1]);
+  assert.strictEqual(mutations, before);
+  assert.deepStrictEqual(exported(), source);
+});
+check('未应用工具栏草稿阻止排序与固定，保留原文和文件', () => {
+  install(source);
+  const before = mutations;
+  FE.state.toolbarJsonDraft = '{未完成';
+  try {
+    startDrag(rows()[0]);
+    dragEvent('pointermove', rows()[2]);
+    dragEvent('pointerup', rows()[2]);
+    rows()[0].querySelector('.tb-move-down').click();
+    const pin = rows()[0].querySelector('.tb-pin');
+    pin.value = 'left'; pin._fire('change');
+    assert.strictEqual(pin.value, '');
+    assert.strictEqual(FE.readToolbarJsonDraft(), '{未完成');
+    assert($('tb-status').textContent.includes('草稿'));
+    assert.strictEqual(mutations, before);
+    assert.deepStrictEqual(exported(), source);
+  } finally { FE.state.toolbarJsonDraft = null; }
 });
 check('尺寸、单手、分体与语音可预览激活，展开本身不会激活', () => {
   install(source); FE.state.splitMode = false;

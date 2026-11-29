@@ -214,10 +214,16 @@ function buildPopupKeyEditor(schemaName, pk, opts) {
       usedLabels.length ? h('span', { class: 'def-badges', title: usedLabels.join('\n') }, ' · 布局使用 ' + usedLabels.length + ' 处') : null),
     h('span', { class: 'section-tools' },
       h('button', {
-        type: 'button', class: 'icon-button', title: '在弹出菜单页预览中查看',
+        type: 'button', class: 'icon-button', title: '查看这个键的弹出效果', 'aria-label': '预览 ' + pk + ' 的弹出效果',
         onclick: function () {
           state.popupSelKey = pk;
-          if (FE.renderPopupTab) FE.renderPopupTab();
+          renderPopupPreview();
+          var preview = $('popup-preview');
+          preview.parentNode.open = true;
+          if (FE.cancelScrollRestore) FE.cancelScrollRestore();
+          var selector = preview.querySelector('select');
+          if (selector && selector.focus) selector.focus({ preventScroll: true });
+          if (preview.parentNode.scrollIntoView) preview.parentNode.scrollIntoView({ block: 'start' });
         }
       }, '👁'))));
   var entry = schema ? schema[pk] : null;
@@ -428,14 +434,15 @@ function renderPopupKeys() {
     host.appendChild(popupKeyCard(P, state.popupSchema, pk, refs, openSet));
   });
   if (!names.length && !filter) {
-    host.appendChild(h('div', { class: 'status' }, '该 schema 还没有按键。用下方添加，或从布局的 longPress.popupKey 联动生成。'));
+    host.appendChild(h('div', { class: 'status' }, '这个方案还没有弹出键。可在上方添加，也可补齐布局用到的键。'));
   }
 
   /* 从布局使用处一键补齐缺失的键（过滤时不显示，避免与筛选结果混淆） */
   var missing = filter ? [] : Object.keys(used).filter(function (k) { return !schema[k]; });
   if (missing.length) {
     host.appendChild(h('div', { class: 'popup-missing' },
-      h('div', { class: 'status warn' }, '布局中使用了 ' + missing.length + ' 个此 schema 未定义的 popupKey：' + missing.join('、')),
+      h('details', { class: 'module-more' }, h('summary', { class: 'st-warn' }, '查看布局用到的 ' + missing.length + ' 个缺失键'),
+        h('div', { class: 'status' }, missing.join('、'))),
       h('button', {
         class: 'mini-button', onclick: function () {
           pmutate(function () {
@@ -444,26 +451,11 @@ function renderPopupKeys() {
         }
       }, '一键补齐')));
   }
-  var addInp = h('input', { type: 'text', placeholder: '新 popupKey，如 q / 1 / space', class: 'mini-input' });
-  host.appendChild(h('div', { class: 'toolbar' },
-    addInp,
-    h('button', {
-      class: 'mini-button', onclick: function () {
-        var k = addInp.value.trim();
-        if (!k) { FE.uiAlert('请输入 popupKey'); return; }
-        if (schema[k]) { FE.uiAlert('该键已存在: ' + k); return; }
-        /* 新建后展开，方便立刻配置（与动作/宏页一致） */
-        FE.ensureOpenSet('openPopupKeys')[k] = true;
-        pmutate(function () { schema[k] = { normal: [] }; });
-      }
-    }, '+ 添加按键')));
 }
 
 function popupKeyCard(P, schemaName, pk, refs, openSet) {
   var usage = popupUsageOf(refs);
-  var badge = h('span', { class: 'def-badges' },
-    usage.count ? ('布局使用 ' + usage.count + ' 处') : '布局未使用');
-  return FE.collapsibleDefItem(pk, badge, openSet, {
+  return FE.collapsibleDefItem(pk, null, openSet, {
     extraClass: 'popup-key-card',
     section: 'popupKeys',
     summaryTitle: '展开并配置弹出菜单键「' + pk + '」',
@@ -772,6 +764,7 @@ FE.restorePopupCandidate=function(saved){
 function renderPopupPreview() {
   var host = $('popup-preview');
   if (!host) return;
+  var previous = host.querySelector('details');
   clearEl(host);
   var P = pp();
   var used = collectLayoutPopupKeys();
@@ -895,9 +888,10 @@ function renderPopupPreview() {
   var wrap = h('div', { class: 'pp-wrap' }, bubble, keyMock);
   stage.appendChild(wrap);
   host.appendChild(stage);
-  host.appendChild(h('div', { class: 'status' },
-    '状态回退：schema[' + (state.popupShifted ? 'shifted' : 'normal') + '] → default[' + (state.popupShifted ? 'shifted' : 'normal') + '] → schema.normal → default.normal' +
-    (used[pk] ? ' · 布局使用 ' + used[pk].length + ' 处' : ' · 布局未使用该键')));
+  var sources = h('details', { class: 'module-more', open: previous && previous.open }, h('summary', null, '候选顺序与按键颜色来源'));
+  sources.appendChild(h('div', { class: 'status' }, '状态回退：' + (state.popupShifted ? '当前方案 Shift → 默认方案 Shift → ' : '') + '当前方案常规 → 默认方案常规。' +
+    (used[pk] ? '布局使用 ' + used[pk].length + ' 处。' : '布局未使用该键。')));
+  host.appendChild(sources);
 
   /* ---------------- 模拟按键的颜色引用来源 ----------------
    * 用户要求：「弹出菜单那边的按键颜色引用」不能只是写死颜色值，
@@ -947,7 +941,7 @@ function renderPopupPreview() {
         }
       }, '到布局页改这个按键的颜色…'));
     }
-    host.appendChild(srcBox);
+    sources.appendChild(srcBox);
   }
 }
 
@@ -1028,19 +1022,21 @@ function renderPopupValidation() {
   if (v.errors.length) parts.push(h('span', { class: 'st-error' }, '✗ ' + v.errors.length + ' 个错误'));
   if (v.warnings.length) parts.push(h('span', { class: 'st-warn' }, ' ⚠ ' + v.warnings.length + ' 个提示'));
   if (!v.errors.length && !v.warnings.length) parts.push(h('span', { class: 'st-ok' }, '✓ 弹出菜单校验通过'));
-  parts.push(' · schema ' + Object.keys(pp().schemas).length + ' 个 · 键 ' + Object.keys(schema).length + ' 个');
-  parts.push(' · 布局使用 popupKey ' + Object.keys(used).length + ' 个');
-  if (missingInPopup.length) parts.push(h('span', { class: 'st-warn' }, ' · ' + missingInPopup.length + ' 个未定义: ' + missingInPopup.slice(0, 6).join('、') + (missingInPopup.length > 6 ? '…' : '')));
+  parts.push(' · ' + Object.keys(pp().schemas).length + ' 个方案 · ' + Object.keys(schema).length + ' 个键');
+  parts.push(' · 布局使用 ' + Object.keys(used).length + ' 个键');
+  if (missingInPopup.length) parts.push(h('span', { class: 'st-warn' }, ' · ' + missingInPopup.length + ' 个未定义'));
   var host = $('popup-validation');
   if (host) {
+    var previous = host.querySelector('details');
     clearEl(host);
     host.appendChild(h('span', null, parts));
-    var det = h('details', { class: 'meta-details' });
-    det.appendChild(h('summary', null, '校验详情'));
+    if (v.errors.length) host.appendChild(h('div', { class: 'st-error' }, v.errors[0]));
+    if (v.errors.length < 2 && !v.warnings.length) return;
+    var det = h('details', { class: 'module-more', open: previous && previous.open });
+    det.appendChild(h('summary', null, v.errors.length ? '其余校验详情' : '查看提示'));
     var list = h('ul', { class: 'meta-list' });
-    v.errors.forEach(function (m) { list.appendChild(h('li', { class: 'st-error' }, m)); });
+    v.errors.slice(1).forEach(function (m) { list.appendChild(h('li', { class: 'st-error' }, m)); });
     v.warnings.forEach(function (m) { list.appendChild(h('li', { class: 'st-warn' }, m)); });
-    if (!v.errors.length && !v.warnings.length) list.appendChild(h('li', { class: 'st-ok' }, '没有发现问题'));
     det.appendChild(list);
     host.appendChild(det);
   }
@@ -1205,6 +1201,21 @@ function initPopupTab() {
   /* 键列表搜索（与按键定义 / 动作宏三页共用同一套接线：即时过滤 + 按钮兜底 +
    * 框内 ✕ 清空）。wireSearch 在 app.js 模块作用域导出。 */
   if (FE.wireSearch) FE.wireSearch('popup-filter', 'popup-search', renderPopupKeys, 'popup-filter-clear');
+  $('popup-add').addEventListener('click', function () {
+    var input = $('popup-new'), key = input.value.trim();
+    if (!key) { FE.uiAlert('请输入 popupKey'); return; }
+    var schema = pp().schemas[state.popupSchema];
+    if (schema[key]) { FE.uiAlert('该键已存在: ' + key); return; }
+    $('popup-filter').value = '';
+    if (FE.syncSearchClear) FE.syncSearchClear('popup-filter');
+    FE.ensureOpenSet('openPopupKeys')[key] = true;
+    pmutate(function () { schema[key] = { normal: [] }; });
+    input.value = '';
+    if (FE.scrollToDefItem) FE.scrollToDefItem(key, 'popup-keys', { hold: true });
+  });
+  $('popup-new').addEventListener('keydown', function (event) {
+    if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); $('popup-add').click(); }
+  });
 
   renderPopupTab();
 }

@@ -75,7 +75,7 @@ FE.buildKeyEditor = function (opts) {
     onBeforeClose: guard.onBeforeClose
   });
   var session = FE.createKeySession(opts, draft);
-  var activeGesture = null, gestureFlush = null, gestureEditor = null, pendingGesture = null;
+  var activeGesture = null, gestureFlush = null, gestureEditor = null, pendingGesture = null, incompleteGesture = false;
   var rawEditor=null,rawBase=null;
   var formBuildSeq=0;
   var msOpenSlot=null;   /* 修饰键状态外观：当前展开编辑的槽（oneshot / locked） */
@@ -134,7 +134,7 @@ FE.buildKeyEditor = function (opts) {
     buildForm();
   }
   function buildModifierStatesCard(modName) {
-    var card = h('details', { class: 'card inner-card ms-card', open: true });
+    var card = h('details', { class: 'card inner-card ms-card', open: !hosted });
     card.appendChild(h('summary', null, '修饰键状态外观（' + modName + '）'));
     var body = h('div', { class: 'inner-card-body' });
     body.appendChild(h('div', { class: 'status' },
@@ -235,7 +235,7 @@ FE.buildKeyEditor = function (opts) {
     if(nameInput)session.name=nameInput.value;
     FE.closeActiveColorPicker();   /* 重建前收起取色面板，避免留下悬空面板 */
     clearEl(formHost);
-    gestureFlush = null;
+    gestureFlush = null; incompleteGesture = false;
 
     /* 基本信息 */
     var basic = h('details', { class: 'card inner-card', open: true });
@@ -264,15 +264,16 @@ FE.buildKeyEditor = function (opts) {
     if (chainInfo.chain.length) {
       b.appendChild(h('div', { class: 'status' }, '解析链: ' + chainInfo.chain.join(' → ')));
     }
-    if (chainInfo.unresolved) {
-      b.appendChild(h('div', { class: 'status error' }, '⚠ 引用无法解析: ' + chainInfo.unresolved));
-    }
+    var refError = chainInfo.unresolved ? h('div', { class: 'status error' }, '引用无法解析：' + chainInfo.unresolved) : null;
+    if (refError) b.appendChild(refError);
 
     var labelInp = h('input', { type: 'text', class: 'mini-input', value: draft.label != null ? String(draft.label) : '', placeholder: '本地覆盖（留空继承: ' + (FE.rawLabelOf(effObj(), FE.NEUTRAL_STATUS) || '无') + '）' });
-    labelInp.addEventListener('change', function () {
+    function writeLabel() {
       if (labelInp.value === '') delete draft.label;
       else draft.label = labelInp.value;
-    });
+      if (refreshLabelSource) refreshLabelSource();
+    }
+    labelInp.addEventListener('change', writeLabel);
     var shiftedInp = h('input', { type: 'text', class: 'mini-input', value: draft.shiftedLabel != null ? String(draft.shiftedLabel) : '', placeholder: '留空继承' });
     shiftedInp.addEventListener('change', function () {
       if (shiftedInp.value === '') delete draft.shiftedLabel;
@@ -328,7 +329,8 @@ FE.buildKeyEditor = function (opts) {
       else draft.height = parseFloat(heightInp.value);
     });
     b.appendChild(h('div', { class: 'form-grid-2' },
-      h('div', { class: 'form-row form-inline' }, h('label', { class: 'mini-label check' }, weightAuto, ' 权重'), weightInp),
+      h('div', { class: 'form-row form-inline' }, hosted ? h('span', {class:'mini-label'}, '宽度') : null,
+        h('label', { class: hosted ? 'check' : 'mini-label check' }, weightAuto, hosted ? ' 自动' : ' 权重'), weightInp),
       h('div', { class: 'form-row form-inline' }, h('label', { class: 'mini-label' }, '高度'), heightInp)));
 
     var tsInp = h('input', { type: 'number', step: '1', min: '1', class: 'mini-input', value: typeof draft.textSize === 'number' ? String(draft.textSize) : '', placeholder: 'sp，留空继承' });
@@ -462,7 +464,7 @@ FE.buildKeyEditor = function (opts) {
     b.appendChild(h('div', { class: 'form-row form-inline' }, h('label', { class: 'mini-label' }, '按键音效'), sound.el));
 
     if (hosted) {
-      var advancedFields = h('details', { class: 'key-advanced-fields' }, h('summary', null, '更多属性：字号、状态与修饰键'));
+      var advancedFields = h('details', { class: 'key-advanced-fields' }, h('summary', null, '更多属性与继承设置'));
       var children = Array.prototype.slice.call(b.children);
       children.forEach(function (node) { advancedFields.appendChild(node); });
       // Reuse the original controls/handlers; only their visual grouping changes.
@@ -471,9 +473,22 @@ FE.buildKeyEditor = function (opts) {
         var row=control.parentNode;
         if(row&&row.classList.contains('form-row'))b.appendChild(row);
       });
-      var source = h('div',{class:'status field-origin'},draft.label === undefined ? '标签继承自 '+(draft.ref||'默认值')+'；留空恢复继承。' : draft.label===null ? '标签已显式清空。' : '标签由此处覆盖；留空恢复继承。');
-      b.appendChild(source);
-      b.appendChild(h('button',{type:'button',class:'mini-button',onclick:function(){draft.label=null;buildForm();draftChanged();}},'清空标签'));
+      var source = h('div',{class:'status field-origin'});
+      var labelOperation = h('button',{type:'button',class:'mini-button key-label-operation',onclick:function(){
+        if(draft.label===null)delete draft.label;else draft.label=null;
+        buildForm();formHost.querySelector('.key-label-operation').focus({preventScroll:true});draftChanged();
+      }});
+      var refreshLabelSource = function () {
+        source.textContent = draft.label === undefined ? '标签继承自'+(draft.ref?' '+draft.ref:'默认值')+'。' : draft.label === null ? '标签已清空，不显示继承标签。' : '标签由此处覆盖，留空可恢复继承。';
+        labelInp.setAttribute('placeholder',draft.label === undefined ? '继承：'+(FE.rawLabelOf(effObj(),FE.NEUTRAL_STATUS)||'无') : draft.label === null ? '不显示标签' : '留空继承');
+        labelOperation.textContent=draft.label===null?'恢复继承':'清空标签';
+      };
+      refreshLabelSource();
+      labelInp.addEventListener('input',function(){writeLabel();draftChanged();});
+      weightAuto.setAttribute('aria-label','自动宽度权重');
+      iconPick.setAttribute('role','group');iconPick.setAttribute('aria-label','按键图标');
+      advancedFields.insertBefore(h('div',{class:'form-row form-inline'},source,labelOperation),advancedFields.children[1]);
+      if (refError) b.appendChild(refError);
       b.appendChild(advancedFields);
     }
     basic.appendChild(b);
@@ -488,7 +503,7 @@ FE.buildKeyEditor = function (opts) {
 
     /* 网格坐标 */
     if (isPlacement && opts.grid) {
-      var gcard = h('details', { class: 'card inner-card', open: true });
+      var gcard = h('details', { class: 'card inner-card', open: !hosted });
       gcard.appendChild(h('summary', null, '网格位置'));
       var gb = h('div', { class: 'inner-card-body form-grid-2' });
       function gridNum(field, label, ph) {
@@ -586,24 +601,31 @@ FE.buildKeyEditor = function (opts) {
     }
 
     if (hosted) {
-      var controls = h('div', { class: 'gesture-directions', role: 'group', 'aria-label': '选择手势' });
-      var moreGestures=h('details',{class:'gesture-more',open:activeGesture&&['longPress','doubleTap','hold','drag'].indexOf(activeGesture)>=0},h('summary',null,'长按、双击与连续手势'));
+      var controls = h('div', { class: 'gesture-directions' });
+      var moreGestures=h('details',{class:'gesture-more',open:!!activeGesture&&activeGesture!=='tap'},h('summary',null,'滑动、长按与其他手势'));
       var secondary=h('div',{class:'gesture-secondary'});moreGestures.appendChild(secondary);
       var body = h('div', { class: 'inline-gesture-body' });
-      var slots = [['swipe.up','↑ 上滑'],['swipe.left','← 左滑'],['tap','点击'],['swipe.right','右滑 →'],['swipe.down','↓ 下滑'],['longPress','长按'],['doubleTap','双击'],['hold','按住'],['drag','连续拖动']];
+      var slots = [['tap','点击动作'],['swipe.up','↑ 上滑'],['swipe.down','↓ 下滑'],['swipe.left','← 左滑'],['swipe.right','→ 右滑'],['longPress','长按'],['doubleTap','双击'],['hold','按住'],['drag','连续拖动']];
+      var effectiveKey = effObj();
       slots.forEach(function (pair) {
-        var slot = pair[0], val = slot.indexOf('swipe.') === 0 ? draft.swipe && draft.swipe[slot.slice(6)] : draft[slot];
-        var effective = slot.indexOf('swipe.') === 0 ? effObj().swipe && effObj().swipe[slot.slice(6)] : effObj()[slot];
+        var slot = pair[0];
+        var effective = slot.indexOf('swipe.') === 0 ? effectiveKey.swipe && effectiveKey.swipe[slot.slice(6)] : effectiveKey[slot];
+        var description=effective==null?(slot==='tap'?'未设置':''):summaryOf(slot,effective);
         var btn = h('button', { type: 'button', class: 'gesture-direction', 'data-slot': slot,
           'aria-pressed': activeGesture === slot ? 'true' : 'false', onclick: function () {
-            if (gestureFlush && !gestureFlush()) return;
-            activeGesture = slot; buildForm(); draftChanged();
-          } }, pair[1], h('span', { class: 'gesture-direction-summary' }, summaryOf(slot, effective)));
-        if(['longPress','doubleTap','hold','drag'].indexOf(slot)>=0)secondary.appendChild(btn);else controls.appendChild(btn);
+            if (gestureFlush && !gestureFlush()) { if(activeGesture!=='tap')moreGestures.open=true; return; }
+            activeGesture = slot; buildForm();
+            if(slot!=='tap')formHost.querySelector('.gesture-more').open=true;
+            var trigger=formHost.querySelector('[data-slot="'+slot+'"]');
+            if(trigger&&trigger.focus)trigger.focus({preventScroll:true});
+            draftChanged();
+          } }, pair[1], description?h('span', { class: 'gesture-direction-summary',title:description },description):null);
+        (slot==='tap'?controls:secondary).appendChild(btn);
       });
       gb2.appendChild(controls);
+      if(activeGesture==='tap')gb2.appendChild(body);
       gb2.appendChild(moreGestures);
-      gb2.appendChild(body);
+      if(activeGesture!=='tap')moreGestures.appendChild(body);
       if (activeGesture) {
         var localValue = activeGesture.indexOf('swipe.') === 0 ? draft.swipe && draft.swipe[activeGesture.slice(6)] : draft[activeGesture];
         var inheritedValue = activeGesture.indexOf('swipe.') === 0 ? effObj().swipe && effObj().swipe[activeGesture.slice(6)] : effObj()[activeGesture];
@@ -618,7 +640,7 @@ FE.buildKeyEditor = function (opts) {
           onDraftChange:function(){ if (gestureFlush) gestureFlush(); draftChanged(); }
         });
         gestureEditor=embedded;pendingGesture=null;
-        gestureFlush=function(){ if(!embedded.changed())return true; var value=embedded.read(); if (!value) return false; setGesture(activeGesture,value.value); return true; };
+        gestureFlush=function(){ incompleteGesture=false;if(!embedded.changed())return true; var value=embedded.read();if(!value){incompleteGesture=true;return false;}setGesture(activeGesture,value.value);return true; };
       }
     } else {
     gb2.appendChild(gestureRow('tap', '点击 tap'));
@@ -634,8 +656,12 @@ FE.buildKeyEditor = function (opts) {
     formHost.appendChild(gcard2);
 
     /* 状态变体 */
+    var acard = h('details', { class: 'card inner-card' + (hosted ? ' key-extra-config' : '') });
+    acard.appendChild(h('summary', null, hosted ? '高级配置' : '高级'));
+    var extraHost = hosted ? h('div', {class:'inner-card-body'}) : formHost;
+    if(hosted){acard.appendChild(extraHost);formHost.appendChild(acard);}
     var vcard = h('details', { class: 'card inner-card' });
-    vcard.appendChild(h('summary', null, '状态变体（组字 / ASCII / 停用 / 选项开关 / 组合条件）'));
+    vcard.appendChild(h('summary', null, hosted ? '状态变体' : '状态变体（组字 / ASCII / 停用 / 选项开关 / 组合条件）'));
     var vb = h('div', { class: 'inner-card-body' });
     var variants = Array.isArray(draft.variants) ? draft.variants : [];
     variants.forEach(function (v, vi) {
@@ -677,11 +703,11 @@ FE.buildKeyEditor = function (opts) {
       }
     }, '+ 添加变体'));
     vcard.appendChild(vb);
-    formHost.appendChild(vcard);
+    extraHost.appendChild(vcard);
 
     /* 颜色：4 个常用角色 + shadow + states，全部用 jscolor 点选（f5a-see-me 同款） */
     var ccard = h('details', { class: 'card inner-card' });
-    ccard.appendChild(h('summary', null, '按键颜色覆盖（可选）'));
+    ccard.appendChild(h('summary', null, hosted ? '按键颜色覆盖' : '按键颜色覆盖（可选）'));
     var cb = h('div', { class: 'inner-card-body' });
     var draftColors = function () {
       if (!FE.isPlainObject(draft.colors)) draft.colors = {};
@@ -1034,21 +1060,18 @@ FE.buildKeyEditor = function (opts) {
     cb.appendChild(cadv);
     cb.appendChild(h('div', { class: 'status' }, '点击色框选颜色，也可输入十六进制色值；8 位色值的前两位表示透明度。'));
     ccard.appendChild(cb);
-    formHost.appendChild(ccard);
+    extraHost.appendChild(ccard);
 
     /* 高级 */
-    var acard = h('details', { class: 'card inner-card' });
-    acard.appendChild(h('summary', null, '高级'));
     var ab = h('div', { class: 'inner-card-body toolbar' });
     if(hosted){
-      var rawDetails=h('details',{class:'key-raw-details'},h('summary',null,'原始 JSON（高级）'));
+      var rawDetails=h('details',{class:'card inner-card key-raw-details'},h('summary',null,'原始 JSON'));
       rawEditor=h('textarea',{class:'json-editor small','aria-label':'当前按键原始 JSON',rows:8,spellcheck:'false'});
       if(pendingRaw===null)rawBase=JSON.stringify(draft,null,2);
       rawEditor.value=pendingRaw===null?rawBase:pendingRaw;
       rawEditor.addEventListener('input',function(){session.pendingText=rawEditor.value!==rawBase;draftChanged();});
-      rawDetails.appendChild(rawEditor);
-      rawDetails.appendChild(h('div',{class:'status'},'这里的改动在应用时写入；未完成的 JSON 也会缓存。'));
-      ab.appendChild(rawDetails);
+      rawDetails.appendChild(h('div',{class:'inner-card-body'},rawEditor,h('div',{class:'status'},'点“应用”才写入按键，未完成的 JSON 会保留为草稿。')));
+      extraHost.appendChild(rawDetails);
     } else ab.appendChild(h('button', {
       type: 'button', class: 'mini-button',
       onclick: function () {
@@ -1106,7 +1129,7 @@ FE.buildKeyEditor = function (opts) {
           if (!commitDialog()) session.saveAs = null;
         }
       }, '另存为按键定义'));
-    } else if (!isPlacement) {
+    } else if (!isPlacement && !hosted) {
       ab.appendChild(h('button', {
         type: 'button', class: 'mini-button',
         onclick: function () {
@@ -1115,8 +1138,7 @@ FE.buildKeyEditor = function (opts) {
         }
       }, '查找使用处'));
     }
-    acard.appendChild(ab);
-    formHost.appendChild(acard);
+    if(!hosted){acard.appendChild(ab);formHost.appendChild(acard);}
 
     /* 位置移动（行模式） */
     if (isPlacement && !opts.grid && !hosted) {
@@ -1154,7 +1176,7 @@ FE.buildKeyEditor = function (opts) {
     pcard.appendChild(h('summary', null, '弹出菜单（长按弹出候选）'));
     var pb = h('div', { class: 'inner-card-body' });
     pcard.appendChild(pb);
-    formHost.appendChild(pcard);
+    extraHost.appendChild(pcard);
 
     /* 弹出气泡配色说明（③ 的关键补充）。
      * App 端「按键上方的单标签气泡」（foxy-render-spec.md §7.1 / pt.java:30,39）：
@@ -1244,7 +1266,6 @@ FE.buildKeyEditor = function (opts) {
     if (hosted) {
       labelInp.setAttribute('aria-label', '按键标签');
       weightInp.setAttribute('aria-label', '宽度权重');
-      labelInp.addEventListener('input', function () { if (labelInp.value === '') delete draft.label; else draft.label=labelInp.value; draftChanged(); });
       weightInp.addEventListener('input', function () { if (weightInp.value === '') delete draft.weight; else draft.weight=Number(weightInp.value); draftChanged(); });
       Array.prototype.forEach.call(formHost.querySelectorAll('input,select,textarea'),function(el){
         if (!el.getAttribute('aria-label')) {
@@ -1263,7 +1284,7 @@ FE.buildKeyEditor = function (opts) {
   function draftChanged() {
     if (!session) return;
     session.draft=draft; session.name=nameInput ? nameInput.value.trim() : session.target.name;
-    if (opts.onDraftChange) opts.onDraftChange(session);
+    if (opts.onDraftChange) opts.onDraftChange(session,incompleteGesture);
   }
   formHost.addEventListener('change',draftChanged);
   formHost.addEventListener('click',function(){if(hosted)setTimeout(draftChanged,0);});
@@ -1273,6 +1294,12 @@ FE.buildKeyEditor = function (opts) {
   guard.reset();
 
   if (hosted) {
+    function draftSectionOrder() {
+      var sections=Array.prototype.slice.call(formHost.querySelectorAll('details'));
+      var extra=formHost.querySelector('.key-extra-config'),raw=formHost.querySelector('.key-raw-details');
+      if(extra&&raw){sections.splice(sections.indexOf(extra),1);sections.splice(sections.indexOf(raw),0,extra);}
+      return sections;
+    }
     if (opts.pendingDraft) { draft=FE.deepClone(opts.pendingDraft); session.draft=draft; if (opts.pendingName) {session.name=opts.pendingName;nameInput=null;} buildForm(); }
     return { session:session, el:formHost, flush:function(){
       if (gestureFlush && !gestureFlush()) return false; draftChanged(); return true;
@@ -1287,13 +1314,18 @@ FE.buildKeyEditor = function (opts) {
     }, snapshot:function(){
       return {activeGesture:activeGesture,gesture:gestureEditor&&activeGesture?gestureEditor.snapshot():null,rawDirty:!!(rawEditor&&rawEditor.value!==rawBase),
         scrollTop:modal.body.scrollTop||0,
-        fields:FE.readEditorFields(formHost),expanded:Array.prototype.map.call(formHost.querySelectorAll('details'),function(e){return e.open;})};
+        contextOpen:!!(modal.context&&modal.context.open),fields:FE.readEditorFields(formHost),expanded:draftSectionOrder().map(function(e){return e.open;})};
     }, restore:function(ui){
       if(!ui)return;
       activeGesture=ui.activeGesture||null;pendingGesture=ui.gesture;buildForm();
       FE.restoreEditorFields(formHost,ui.fields);
       if(rawEditor&&!ui.rawDirty){rawEditor.value=rawBase;session.pendingText=false;}
-      Array.prototype.forEach.call(formHost.querySelectorAll('details'),function(e,i){if(ui.expanded&&i<ui.expanded.length)e.open=ui.expanded[i];});
+      draftSectionOrder().forEach(function(e,i){if(ui.expanded&&i<ui.expanded.length)e.open=ui.expanded[i];});
+      if(ui.contextOpen===undefined){
+        var extra=formHost.querySelector('.key-extra-config');
+        if(ui.rawDirty || extra.querySelector('details[open]'))extra.open=true;
+        if(activeGesture&&activeGesture!=='tap')formHost.querySelector('.gesture-more').open=true;
+      }
       modal.body.scrollTop=Number(ui.scrollTop)||0;
       if(typeof requestAnimationFrame==='function'){var restoredSeq=++formBuildSeq;requestAnimationFrame(function(){if(restoredSeq===formBuildSeq)modal.body.scrollTop=Number(ui.scrollTop)||0;});}
       draftChanged();

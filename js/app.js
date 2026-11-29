@@ -3334,6 +3334,7 @@ function setOpStatus(msg, kind) {
   clearEl(el);
   el.className = 'status ' + (kind || '');
   el.append(msg || '');
+  if (msg && (kind === 'error' || kind === 'warn')) revealDetails(el);
 }
 
 function setJsonStatus(msg, kind) {
@@ -3408,6 +3409,7 @@ function renderJsonIssues(report, notice) {
 function locateJsonIssue(pos, taEl) {
   var ta = taEl || $('json-editor');
   if (!ta) return;
+  revealDetails(ta);
   var text = String(ta.value);
   var start = Math.max(0, pos - 40);
   var end = Math.min(text.length, pos + 40);
@@ -3663,18 +3665,20 @@ function syncPreviewPanelChrome() {
   var isSym = (state.activeTab === 'tab-symbols');
   var title = $('preview-panel-title');
   if (title) {
-    title.textContent = isSym
-      ? '符号面板预览（对照 App 实际显示；点左侧分组可切换查看）'
-      : '布局预览（实时渲染，点击按键即可编辑）';
+    title.textContent = isSym ? '符号面板预览' : '键盘预览';
+    if (!isSym) title.appendChild(h('span', {class:'preview-touch-tip'}, '点键编辑'));
   }
   var grp = $('pt-state-group');
   if (grp) grp.hidden = isSym;
   if ($('preview-state-controls')) $('preview-state-controls').hidden = isSym;
+  if ($('pt-state-summary')) $('pt-state-summary').hidden = isSym;
   /* 几何滑杆组（高度/三个外观滑杆）：符号页隐藏；深浅下拉不在这一层里，故保留。 */
   var sliders = $('pt-geom-sliders');
   if (sliders) sliders.hidden = isSym;
   var legend = document.querySelector('.preview-legend');
   if (legend) legend.hidden = isSym;
+  var legendControl = document.querySelector('.preview-legend-details');
+  if (legendControl) legendControl.hidden = isSym;
   var lt = $('layout-tabs');
   if (lt) lt.hidden = isSym;
   /* 工具栏在符号面板页**也必须显示**（用户口径：实机打开符号面板时工具栏不会消失，
@@ -3704,7 +3708,7 @@ function renderPreviewOptionToggles(compiled) {
     if (st.ascii_mode) active.push('ASCII');
     if (st.disabled) active.push('停用');
     Object.keys(st.options).forEach(function (name) { if (st.options[name]) active.push(name); });
-    summary.textContent = active.length ? active.slice(0, 2).join(' · ') + (active.length > 2 ? ' +' + (active.length - 2) : '') : '未启用';
+    summary.textContent = active.length ? active.slice(0, 2).join(' · ') + (active.length > 2 ? ' +' + (active.length - 2) : '') : '';
     summary.title = active.join('、');
     reset.disabled = !active.length;
   }
@@ -4816,8 +4820,11 @@ function renderMeta() {
     });
     parts.push(' · ' + keyCount + ' 键');
   }
-  meta.appendChild(h('span', null, parts));
-  appendValidationDetails(meta);
+  var caption = state.layoutName ? keyCount + ' 键' : '无布局';
+  if (state.layoutName && resolvedName !== state.layoutName) caption += ' · ' + resolvedName;
+  if (state.splitMode && !(state.compiled && state.compiled.split)) caption += ' · 无分体布局';
+  if (state.textEditorPreviewFallback) caption += ' · 使用内置编辑行';
+  appendValidationDetails(meta, caption, parts);
 }
 
 /* 符号面板预览的状态行（对应 renderMeta 在键盘预览里的位置）。
@@ -4831,26 +4838,9 @@ function renderSymbolPreviewMeta(res) {
   var meta = $('preview-meta');
   if (!meta) return;
   clearEl(meta);
-  var parts = [];
   var kindLabel = FE.symbolKindMeta ? FE.symbolKindMeta(state.symbolKind).label : state.symbolKind;
-  parts.push(h('b', null, '符号面板预览'));
-  parts.push(' · ' + kindLabel);
-  if (res) {
-    parts.push(' · 分组 ' + res.groups.length + ' 个');
-    var cur = res.groups[res.selected];
-    if (cur) parts.push(' · 当前「' + (cur.name || '（未命名）') + '」' + cur.count + ' 条');
-    parts.push(' · 每行 ' + res.columns + ' 格');
-    parts.push(h('span', { class: 'st-split' },
-      ' · multiLine=' + (res.multiLine ? 'true' : 'false')));
-  }
-  meta.appendChild(h('span', null, parts));
-  /* 详细说明（模块返回的 notes）：放在状态行下方、仍是键盘区之外。
-   * 用 .sym-pv-note 保持原有样式，只是位置从"面板里"挪到了"面板外"。 */
-  if (res && Array.isArray(res.notes) && res.notes.length) {
-    var note = h('div', { class: 'sym-pv-note status dim' });
-    res.notes.forEach(function (n) { note.appendChild(n); });
-    meta.appendChild(note);
-  }
+  var group = res && res.groups[res.selected];
+  meta.textContent = kindLabel + (group ? ' · ' + (group.name || '未命名分组') + ' · ' + group.count + ' 项' : ' · 暂无分组');
   /* 符号页没有布局校验，故**不**调 appendValidationDetails
    * （那会把键盘布局的校验问题混进符号预览的状态行）。 */
 }
@@ -4974,6 +4964,13 @@ FE.releaseFlashHold = releaseFlashHold;
  * Foxy 的，UI 操作不该顺手重排它的键序）。
  * 这是「有意的滚动」，所以先 cancelScrollRestore()，否则 afterChange 排下的那一帧
  * 会把位置拽回原处（与 locateIssue 同样的处理）。 */
+function revealDetails(element) {
+  for (var parent = element; parent && parent !== document.body; parent = parent.parentNode) {
+    if (parent.tagName === 'DETAILS' && !parent.open) parent.open = true;
+  }
+}
+FE.revealDetails = revealDetails;
+
 function scrollToDefItem(name, hostId, opts) {
   var host = $(hostId);
   if (!host) return false;
@@ -4986,11 +4983,15 @@ function scrollToDefItem(name, hostId, opts) {
   if (!target) return false;
   /* 所在卡片若是收起的，先展开，否则滚过去也看不见 */
   var card = (target.closest && target.closest('details.card')) || null;
-  if (card) card.open = true;
+  revealDetails(target.parentNode);
   cancelScrollRestore();
   /* dom-stub 不实现 scrollIntoView，测试环境下静默跳过（与 scrollToSelection 一致） */
   if (target.scrollIntoView) target.scrollIntoView({ block: 'center' });
   else if (card && card.scrollIntoView) card.scrollIntoView({ block: 'center' });
+  if (opts && opts.focus) {
+    var focusTarget = target.tagName === 'DETAILS' ? target.querySelector('summary') : target;
+    if (focusTarget && focusTarget.focus) focusTarget.focus({preventScroll:true});
+  }
   holdFlash(target, !!(opts && opts.error));
   return true;
 }
@@ -5017,7 +5018,7 @@ function scrollToSelection(variant) {
   }
   if (!target) return;
   var card = (target.closest && target.closest('details.card')) || null;
-  if (card) card.open = true;
+  revealDetails(target.parentNode);
   /* 这是「有意的滚动」：作废 afterChange 里尚未执行的那一帧位置恢复，
    * 否则刚定位到出错按键，又被拽回原来的滚动位置。 */
   cancelScrollRestore();
@@ -5035,19 +5036,14 @@ function scrollToSelection(variant) {
 FE.locateIssue = locateIssue;
 FE.issueLocatable = issueLocatable;
 
-function appendValidationDetails(meta) {
+function appendValidationDetails(meta, caption, layoutInfo) {
   var v = state.validation || {};
   var errs = v.errors || [], warns = v.warnings || [];
   var vparts = [];
   if (errs.length) vparts.push(h('span', { class: 'st-error' }, ' ✗ ' + errs.length + ' 个错误'));
   if (warns.length) vparts.push(h('span', { class: 'st-warn' }, ' ⚠ ' + warns.length + ' 个警告'));
-  /* 可定位条目的提示，让用户知道能点 */
   var issues = Array.isArray(v.issues) ? v.issues : null;
-  var locatable = 0;
-  if (issues) issues.forEach(function (it) { if (issueLocatable(it)) locatable++; });
   if (!errs.length && !warns.length) vparts.push(h('span', { class: 'st-ok' }, ' ✓ 校验通过'));
-  else if (locatable) vparts.push(h('span', { class: 'st-dim' }, ' · 点击条目可定位'));
-  meta.appendChild(h('span', null, vparts));
 
   /* 「校验详情」的展开态必须**跨重渲染保持**：点条目跳转走的是
    * locateIssue → renderAll → renderMeta，而 renderMeta 会 clearEl 重建整个
@@ -5055,7 +5051,8 @@ function appendValidationDetails(meta) {
    * 想连着看下一条得重新展开（用户明确要求修掉）。 */
   var det = h('details', { class: 'meta-details', open: state.metaDetailsOpen ? 'open' : null });
   det.addEventListener('toggle', function () { state.metaDetailsOpen = !!det.open; });
-  det.appendChild(h('summary', null, '校验详情'));
+  det.appendChild(h('summary', {title:'查看布局尺寸与校验详情'}, caption, ' ·', vparts));
+  det.appendChild(h('div', {class:'preview-layout-info'}, layoutInfo));
   var list = h('ul', { class: 'meta-list' });
   if (issues && issues.length) {
     issues.forEach(function (it) {
@@ -5080,8 +5077,7 @@ function appendValidationDetails(meta) {
     errs.forEach(function (m) { list.appendChild(h('li', { class: 'st-error' }, m)); });
     warns.forEach(function (m) { list.appendChild(h('li', { class: 'st-warn' }, m)); });
   }
-  if (!errs.length && !warns.length) list.appendChild(h('li', { class: 'st-ok' }, '没有发现问题'));
-  det.appendChild(list);
+  if (list.firstChild) det.appendChild(list);
   meta.appendChild(det);
 }
 
@@ -5113,13 +5109,23 @@ function renderLayoutTabsPills() {
   if (!host) return;
   clearEl(host);
   var names = state.profile ? Object.keys(state.profile.layouts) : [];
+  function selectLayout(name) {
+    function apply() { state.layoutName = name; state.sel = null; renderAll(); }
+    if (FE.leaveKeyEditor) FE.leaveKeyEditor(apply); else apply();
+  }
+  if (names.length > 4) {
+    var picker = h('select', {class:'mini-select preview-layout-picker', 'aria-label':'当前预览布局', title:'切换预览布局'});
+    names.forEach(function (name) { picker.appendChild(h('option', {value:name}, name)); });
+    picker.value = state.layoutName;
+    picker.addEventListener('change', function () { var next = picker.value; picker.value = state.layoutName; selectLayout(next); });
+    host.appendChild(picker);
+    return;
+  }
   names.forEach(function (n) {
     host.appendChild(h('button', {
       class: 'pill' + (n === state.layoutName ? ' active' : ''),
-      onclick: function () {
-        function select(){state.layoutName=n;state.sel=null;renderAll();}
-        if(FE.leaveKeyEditor)FE.leaveKeyEditor(select);else select();
-      }
+      'aria-pressed': n === state.layoutName ? 'true' : 'false',
+      onclick: function () { selectLayout(n); }
     }, n));
   });
 }
@@ -6093,7 +6099,7 @@ function wireSearch(inputId, btnId, render, clearId) {
   function syncClear() { if (clr) clr.hidden = !(inp && inp.value); }
   if (inp) inp.addEventListener('input', function () { syncClear(); render(); });
   if (inp) inp.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') { stopEv(e); render(); }
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { stopEv(e); render(); }
   });
   if (btn) btn.addEventListener('click', function (e) { stopEv(e); render(); });
   if (clr && inp) clr.addEventListener('click', function (e) {
@@ -6983,6 +6989,8 @@ function renderFolderOps() {
     popupSel.value = selected ? selected.entry.path : '';
   }
   if (!rep) return;
+  var previous = rep.querySelector('.package-resource-details');
+  var expanded = previous && previous.open && previous.dataset.source === state.folderLayoutPath;
   clearEl(rep);
   rep.className = 'status ' + (plan.errors.length || (match && (!selected || selected.missing.length)) ? 'warn' : 'ok');
   var parts = [FE.describePlan(plan)];
@@ -7000,10 +7008,13 @@ function renderFolderOps() {
   if (selected) {
     parts.push('弹出菜单 ' + selected.entry.path + '（覆盖 ' + selected.covered + '/' + match.total + ' 个 popupKey）');
   }
-  rep.append((rep.className === 'status warn' ? '⚠ ' : '✓ ') + parts.join(' · '));
+  var detail = h('details', {class:'module-more package-resource-details', open:expanded ? 'open' : null},
+    h('summary', null, '查看套件资源明细'), h('div', null, parts.join(' · ')));
+  detail.dataset.source = state.folderLayoutPath;
+  rep.appendChild(detail);
   if (built && built.functionIcons) {
     built.functionIcons.imported.concat(built.functionIcons.bindings).forEach(function (binding) {
-      rep.append(h('div', { class: 'dim' }, binding.name + ' ← ' + binding.path));
+      detail.appendChild(h('div', { class: 'dim' }, binding.name + ' ← ' + binding.path));
     });
     built.functionIcons.warnings.forEach(function (warning) { rep.append(h('div', { class: 'st-warn' }, warning)); });
   }
@@ -7319,18 +7330,10 @@ function initToolbar() {
     if (!pick) pick = plan.layouts[0];
     if (!loadFromFolderPlan(plan, pick.path)) return false;
     hideFolderHint();
-    var resources = state.folderResources;
-    var tbRep = resources.toolbar, assetRep = resources.assets, thRep = resources.theme, iconRep = resources.icons;
     var rep = FE.inspectJsonText(pick.text);
     var note = rep.total ? '（该文件已自动修复 ' + rep.total + ' 处语法问题）' : '';
-    var extra = '';
-    if (tbRep) extra += ' · 工具栏 ' + tbRep.count + ' 个图标';
-    if (iconRep.count) extra += ' · SVG 图标 ' + iconRep.count + ' 个';
-    if (assetRep.fonts) extra += ' · 字体 ' + assetRep.fonts + ' 个';
-    if (thRep.name) extra += ' · 主题配色 ' + thRep.name;
     var missing = state.validation.issues.filter(function (issue) { return issue.code === 'unknown-icon'; }).length;
-    if (missing) extra += ' · ' + missing + ' 处图标引用缺定义（见校验详情）';
-    setOpStatus('已识别布局包：载入 ' + pick.path + note + ' —— ' + FE.describePlan(plan) + extra, missing ? 'warn' : 'ok');
+    setOpStatus('已载入 ' + pick.name + note + (missing ? ' · ' + missing + ' 处图标缺少定义' : ''), missing || rep.total ? 'warn' : 'ok');
     setJsonStatus('✓ 已导入 ' + pick.name + (state.folderDefsPath ? '（已合并共享定义 ' + state.folderDefsPath + '）' : ''), 'ok');
     return true;
   }
@@ -7685,36 +7688,39 @@ function initToolbar() {
   /* 「按键定义」「动作与宏」与「弹出菜单」的列表共用同一套工具条接线。
    * wireSearch 已提到模块作用域（popup-editor.js 也要复用，见其定义处注释），
    * 这里不要再定义一份 —— 内部同名函数会遮蔽它，而那份不认识 ✕ 清空按钮。 */
-  /* 新建：输入框 + 按钮（不再是 prompt 了，输入框就在这一行右侧）。
-   * opts.openKey 给可折叠列表用（新建后默认展开，建完即可接着配置）；
-   * 按键定义不是折叠条目，不传该字段。
-   *
-   * 方案 B：新条目追加在列表**末尾**而工具条在卡片顶部，所以新建后
-   * **滚过去 + 短暂高亮**（复用 scrollToDefItem），否则用户看不到刚建的东西。
-   * 刻意不改数据结构 —— JSON 键顺序保持插入序，布局文件是喂给 Foxy 的，
-   * UI 操作不该顺手重排它的键序。
-   *
-   * 三页行为统一：**新建后一律不自动弹编辑对话框**，只滚过去高亮；
-   * 要配置时用户自己点条目（按键定义页整行可点，动作/宏页点摘要行展开）。 */
   function wireAdd(inputId, btnId, opts) {
-    var inp = $(inputId), btn = $(btnId);
-    if (!inp || !btn) return;
+    var inp = $(inputId), btn = $(btnId), trigger = $(opts.section + '-create');
+    if (!inp || !btn || !trigger) return;
+    var fields = $(trigger.getAttribute('aria-controls')), filter = $(opts.section + '-filter');
+    function showName(show) {
+      fields.hidden = !show;
+      trigger.setAttribute('aria-expanded', show ? 'true' : 'false');
+      trigger.setAttribute('aria-label', (show ? '取消新建' : '新建') + opts.label);
+      trigger.textContent = show ? '取消' : '新建';
+      if (show) inp.focus(); else inp.value = '';
+    }
+    trigger.addEventListener('click', function () { showName(fields.hidden); });
     function doAdd() {
       var n = inp.value.trim();
-      if (!n) { FE.uiAlert('请输入' + opts.label + '名称'); inp.focus(); return; }
       var bucket = isPlainObject(state.profile[opts.section]) ? state.profile[opts.section] : {};
-      if (bucket[n]) { FE.uiAlert(opts.label + '已存在：' + n); return; }
+      if (!n || bucket[n]) {
+        FE.uiAlert(n ? opts.label + '已存在：' + n : '请输入' + opts.label + '名称').then(function () { if (!fields.hidden) inp.focus(); });
+        return;
+      }
       if (opts.openKey) ensureOpenSet(opts.openKey)[n] = true;
+      if (filter && filter.value) { filter.value = ''; syncSearchClear(filter.id); }
       mutate(function () { state.profile[opts.section][n] = opts.initial(); });
-      inp.value = '';
-      /* 滚动要在 mutate（内部 renderAll）**之后**：条目此刻才存在，
-       * 且 scrollToDefItem 会 cancelScrollRestore 作废 afterChange 排下的位置恢复帧。 */
-      scrollToDefItem(n, opts.scrollHost);
+      showName(false);
+      scrollToDefItem(n, opts.scrollHost, {focus:true});
     }
     btn.addEventListener('click', function (e) { stopEv(e); doAdd(); });
-    inp.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') { stopEv(e); doAdd(); }
-    });
+    function nameKey(e) {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Escape') { stopEv(e); showName(false); trigger.focus(); }
+      else if (e.key === 'Enter' && e.target === inp) { stopEv(e); doAdd(); }
+    }
+    inp.addEventListener('keydown', nameKey);
+    btn.addEventListener('keydown', nameKey);
   }
 
   wireSearch('keys-filter', 'keys-search', renderKeysTab, 'keys-filter-clear');
@@ -7723,36 +7729,26 @@ function initToolbar() {
     initial: function () { return { ref: 'rime.Tab' }; }
   });
 
-  /* 自定义图标（icons）：**不复用 wireAdd** —— 键定义的空值是对象，图标的空值
-   * 必须是一段可渲染的 SVG 载荷，所以要先打开图标对话框让人写名字与载荷。
-   * 输入框里已经填了名字时把它带进对话框（这样「新建」与「改名」走同一套校验）。 */
   (function wireIconsAdd() {
-    var inp = $('icons-new'), btn = $('icons-add');
+    var btn = $('icons-add');
     /* openIconDialog 来自 key-dialog.js（本文件之后加载）；initToolbar 在 boot() 时
      * 就跑过一遍，那时它还没定义。监听必须先挂上，可用性留到点击时再检查 ——
      * 绑定时早退会让按钮永远没有监听（曾因此「点了没反应」）。 */
     if (!btn) return;
-    function doAdd() {
+    btn.addEventListener('click', function (e) {
+      stopEv(e);
       if (!FE.openIconDialog) return;
-      var name = inp ? inp.value.trim() : '';
       var map = (state.profile && isPlainObject(state.profile.icons)) ? state.profile.icons : {};
-      if (name && FE.isBuiltinIcon(name)) { FE.uiAlert('“' + name + '” 是内置图标名，不需要自定义'); if (inp) inp.focus(); return; }
-      if (name && map[name]) { FE.uiAlert('图标已存在：' + name); if (inp) inp.focus(); return; }
       FE.openIconDialog({
-        name: name || null, payload: 'svg:', taken: map,
+        name: null, payload: 'svg:', taken: map,
         onChange: function (newName, newPayload) {
           mutate(function () {
             var ic = state.profile.icons || (state.profile.icons = {});
             ic[newName] = newPayload;
           });
-          if (inp) inp.value = '';
-          scrollToDefItem(newName, 'icons-list');
+          scrollToDefItem(newName, 'icons-list', {focus:true});
         }
       });
-    }
-    btn.addEventListener('click', function (e) { stopEv(e); doAdd(); });
-    if (inp) inp.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter') { stopEv(e); doAdd(); }
     });
   })();
 
@@ -8271,7 +8267,6 @@ function boot() {
    * 这里保证标题/开关组/图例与 state.activeTab 一致（幂等，重复调无害）。 */
   syncPreviewPanelChrome();
   renderAll();
-  setOpStatus('就绪。修改会实时渲染并自动保存到浏览器。', 'ok');
   state.cacheRestoring=false;
 }
 

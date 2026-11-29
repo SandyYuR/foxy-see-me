@@ -250,7 +250,7 @@ ok($('json-editor') != null && $('json-editor').value.indexOf('"layouts"') >= 0,
 /* 卡片顺序从上到下：布局与文件操作 → 布局编辑 → 布局 JSON（最下） */
 const colCards = $('tab-layout').querySelectorAll('.card');
 const sumTexts = colCards.map(c => (c.querySelectorAll('summary')[0] || {}).textContent || '');
-ok(sumTexts[0].indexOf('布局与文件操作') >= 0, '布局与文件操作卡片在最上面');
+eq(sumTexts[0], '布局文件', '布局页首先提供文件操作');
 ok(sumTexts[sumTexts.length - 1].indexOf('布局 JSON') >= 0, '布局 JSON 卡片在最下方');
 
 console.log('== 撤销 / 重做 ==');
@@ -273,18 +273,16 @@ const dlg = $('key-inspector');
 ok(dlg.textContent.indexOf('基本信息') >= 0, '对话框含基本信息');
 ok(dlg.textContent.indexOf('qwerty.q') >= 0 || dlg.textContent.indexOf('rime.q') >= 0, '对话框显示引用');
 ok(dlg.textContent.indexOf('手势') >= 0, '对话框含手势区');
-/* 主对话框同级独立折叠 section：弹出菜单（长按弹出候选） */
 {
-  const sums = dlg.querySelectorAll('summary').map(s => s.textContent);
-  const pi = sums.indexOf('弹出菜单（长按弹出候选）');
-  ok(pi >= 0, '对话框含弹出菜单独立 section');
-  const order = ['基本信息', '手势', '状态变体', '按键颜色覆盖', '高级', '弹出菜单'];
-  const idx = order.map(o => sums.findIndex(t => t.indexOf(o) === 0));
-  ok(idx.every(i => i >= 0), '各 section 标题齐全（基本信息/手势/状态变体/颜色/高级/弹出菜单）');
-  ok(idx[5] > idx[4], '弹出菜单 section 在高级之后（同级最下）');
-  /* 默认布局的 q 无 popupKey：section 显示引导而非候选 */
-  ok(dlg.querySelectorAll('.popup-section').length === 1, '弹出菜单 section 容器存在');
-  ok(dlg.textContent.indexOf('longPress.popupKey') >= 0, '无 popupKey 时显示引导');
+  const advanced = dlg.querySelector('.key-extra-config');
+  ok(advanced && !advanced.open, '选键后高级配置默认收起');
+  const sums = advanced.querySelectorAll('summary').map(summary => summary.textContent);
+  ok(['状态变体', '按键颜色覆盖', '原始 JSON', '弹出菜单（长按弹出候选）'].every(title => sums.includes(title)), '变体、颜色、原始 JSON 和弹出菜单均保留在高级配置中');
+  const moreGestures = dlg.querySelector('.gesture-more');
+  const secondarySlots = moreGestures.querySelectorAll('button').map(button => button.getAttribute('data-slot'));
+  ok(!moreGestures.open && secondarySlots.includes('swipe.up') && !secondarySlots.includes('tap') && dlg.querySelector('.gesture-directions button').getAttribute('data-slot') === 'tap', '点击直接可选，其他手势按需展开');
+  ok(advanced.querySelectorAll('.popup-section').length === 1, '高级配置中只有一个弹出菜单区');
+  ok(advanced.querySelector('.popup-section').textContent.includes('longPress.popupKey'), '未设置 popupKey 时，弹出菜单区说明去哪里配置');
 }
 
 /* 修改标签并保存 → profile 更新 + 预览实时刷新 */
@@ -1301,27 +1299,42 @@ afterRe.open = false;
 afterRe._fire('toggle');
 ok(!FE.state.openActions[firstName], '收起后展开状态被清除');
 
-/* 新建动作 / 宏：默认展开，方便建完立刻配置。
- * 工具条已移到静态 HTML（搜索组 + 新建组各一行），不再渲染在列表容器内。 */
+for (const section of ['keys', 'actions', 'macros']) {
+  const trigger = $(section + '-create'), input = $(section + '-new'), fields = $(trigger.getAttribute('aria-controls'));
+  ok(fields.hidden && trigger.getAttribute('aria-expanded') === 'false', section + ' 初始仅露出新建命令');
+  trigger.click();
+  ok(!fields.hidden && trigger.getAttribute('aria-expanded') === 'true' && documentStub.activeElement === input, section + ' 打开就能输入名称');
+  input.value = 'test.composing';
+  input._fire('keydown', {key:'Enter', isComposing:true});
+  ok(!FE.state.profile[section]['test.composing'] && !fields.hidden, section + ' 输入法确认候选不创建条目');
+  input._fire('keydown', {key:'Escape'});
+  ok(fields.hidden && !input.value && documentStub.activeElement === trigger, section + ' Esc 放弃命名并将焦点还给新建');
+}
 ok(!!$('actions-new') && !!$('actions-add'), '动作页有新建输入框与新建按钮（工具条内）');
+$('actions-filter').value = 'force-no-match';
+$('actions-filter')._fire('input');
+$('actions-create').click();
 $('actions-new').value = 'test.fresh';
 documentStub._openDialogs.length = 0;
 $('actions-add').click();
 ok(!!FE.state.profile.actions['test.fresh'], '新建动作已写入 profile');
 ok(FE.state.openActions['test.fresh'] === true, '新建动作默认展开');
 eq($('actions-new').value, '', '新建后输入框已清空');
+ok($('actions-create-fields').hidden && !$('actions-filter').value && $('actions-filter-clear').hidden, '创建成功收起表单、清掉当前过滤并同步清除按钮');
 /* 三页统一：新建**不自动弹编辑对话框**，只建好 + 滚过去高亮 */
 ok(dialogCount() === 0, '新建动作不自动弹出编辑对话框');
 const freshItem = $('actions-list').querySelectorAll('.def-item.def-collapsible')
   .find(it => it.querySelectorAll('.def-name')[0].textContent === 'test.fresh');
 ok(!!freshItem && freshItem.open === true, '新建条目在界面上确实展开');
+ok(documentStub.activeElement === freshItem.querySelector('summary'), '创建动作后键盘焦点落在新动作上');
 ok(freshItem.classList.contains('flash-hold'), '新建条目带持续高亮，方便一眼找到');
 ok(!freshItem.classList.contains('flash-hold-err'), '新建用蓝色（只有校验出错才是红色）');
 
 ok(!!$('macros-new') && !!$('macros-add'), '宏页有新建输入框与新建按钮（工具条内）');
+$('macros-create').click();
 $('macros-new').value = 'test.freshmacro';
 documentStub._openDialogs.length = 0;
-$('macros-add').click();
+$('macros-new')._fire('keydown', {key:'Enter'});
 ok(!!FE.state.profile.macros['test.freshmacro'], '新建宏已写入 profile');
 ok(FE.state.openMacros['test.freshmacro'] === true, '新建宏默认展开');
 ok(dialogCount() === 0, '新建宏不自动弹出编辑对话框');
@@ -1330,6 +1343,7 @@ console.log('== 方案 B：新建后滚过去 + 高亮（不改 JSON 键序） =
 /* 按键定义页此前会「新建即弹编辑框」，已按用户要求改成与另两页一致 */
 ok(!!$('keys-new') && !!$('keys-add'), '按键定义页有新建输入框与新建按钮');
 const keysOrderBefore = Object.keys(FE.state.profile.keys).join(',');
+$('keys-create').click();
 $('keys-new').value = 'test.newkey';
 documentStub._openDialogs.length = 0;
 $('keys-add').click();
@@ -3317,19 +3331,16 @@ await sleep(350);
   eq(titleLink.getAttribute('rel'), 'noopener noreferrer', '标题链接带 rel=noopener noreferrer');
   eq(repoLink.getAttribute('rel'), 'noopener noreferrer', '图标按钮带 rel=noopener noreferrer');
   ok(/小狐狸 see me/.test(titleLink.textContent), '标题链接文本仍含项目名');
-  /* GitHub 按钮已搬到标题后面：图标按钮挂在 h1 内、标题链接之后，且无文字 */
-  ok(repoLink.parentNode === titleLink.parentNode, '图标按钮与标题链接在同一 h1 内');
-  /* 桩里 svg 是 innerHTML 占位（无文本节点），故断言「无 <span> 文字子元素」而非 textContent */
-  ok(!repoLink.querySelector('span'), '标题后的 GitHub 按钮无文字（纯图标，无 span）');
-  ok(repoLink.classList.contains('repo-link-title'), '图标按钮带 repo-link-title 紧凑样式类');
-  /* 顶栏右侧不再有 GitHub 文字按钮，取而代之的是三个网页配色图标按钮 */
-  ok(!q('.topbar-actions .repo-link').length, '顶栏右侧不再放 GitHub 按钮');
+  ok(q('#workspace-options a').includes(repoLink), '项目与反馈集中在工作区菜单');
+  ok(repoLink.textContent.includes('反馈'), '菜单里的项目链接使用可读名称');
+  ok(!$('workspace-options').open, '工作区选项默认收起');
+  ok(q('#workspace-options button').includes($('workspace-reset')), '还原默认不在常用命令行误触');
   ok($('site-theme-auto') && $('site-theme-light') && $('site-theme-dark'), '右侧有自动/亮色/暗色三个配色按钮');
   ok(q('.topbar-actions .site-theme-btn').length === 3, '配色按钮恰好三个（无文字，图标区分）');
   ok(q('.site-theme-btn').every(b => !b.querySelector('span')), '三个配色按钮都无文字（纯图标，无 span）');
   /* 参照项目的说明链接在 index.html 的副标题里（DOM 桩只还原顶栏骨架，故查源码） */
   const htmlSrc = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-  ok(htmlSrc.indexOf('github.com/SandyYuR/f5a-see-me') >= 0, '正文仍保留参照项目 f5a-see-me 的说明链接');
+  ok(htmlSrc.includes('href="./README.md"') && !htmlSrc.includes('github.com/SandyYuR/f5a-see-me'), '首屏通过使用说明访问项目背景，不铺开实现说明');
   /* 标签栏标题不应重复狐狸图标（已有 favicon），避免视觉重复 */
   const pageTitle = htmlSrc.match(/<title>([\s\S]*?)<\/title>/)[1];
   ok(pageTitle.indexOf('🦊') < 0, '页面 <title> 不再带狐狸图标（避免与 favicon 重复）');
@@ -5168,7 +5179,7 @@ console.log('== 符号面板预览 ==');
       '面板高度 = 布局预览高度（' + (pv && pv.style.height) + ' vs ' + wantPanelH.toFixed(1) + 'px）');
     eq(pv.style.overflow, 'hidden', '面板 overflow:hidden —— 内容再多也不会把它撑高');
     eq(q('#preview-kb .sym-pv-note').length, 0, '键盘预览区内**没有**说明文字（已移出）');
-    ok(q('#preview-meta .sym-pv-note').length >= 1, '说明文字放进状态行（键盘区之外）');
+    ok($('preview-meta').textContent.includes('项') && !/ScrollView|multiLine|key_border_enabled/.test($('preview-meta').textContent), '符号状态只报告分组与条目，不重复实现细节');
 
     /* ⑥ 分组区与符号区**各自滚动**（对齐 App 的两个 ScrollView，ly.java:66-71/149-153），
      *    而不是靠拉长面板高度来显示全部条目 —— 这是用户明确要求的。

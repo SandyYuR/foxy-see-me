@@ -50,8 +50,12 @@ node test/conformance-adapter.js   # conformance v1 共 46 项检查，必须全
 ```bash
 node tools/macro-ref-smoke.js   # 宏调用 / 动作名「显示即已选」两条入口路径都写对 {macro: 名称}；动作编辑器写 switch_layout_once 不被降级成 switch_layout；导出的 JSON 能原样载回（once 保留、校验零错误）
 node tools/workspace-smoke.js   # 属性面板、刷新缓存、无效草稿、手机视口与真实触摸事件
-node tools/inspector-feedback-smoke.js # 45 项：常驻面板、等高、滚动、模式切换、大弹窗、还原和分栏缓存迁移
-node tools/interface-copy-smoke.js # 19 项：用户文案、主题说明与七个标签页默认展开
+node tools/inspector-feedback-smoke.js # 常驻面板、等高、滚动、模式切换、还原与旧分区缓存迁移
+node tools/interface-copy-smoke.js # 用户文案、按需说明与七个标签页的初始工作区
+node tools/compact-workbench-smoke.js # 四种尺寸下真实的首屏操作、工作区菜单和草稿直达
+node tools/inspector-density-smoke.js # 手机与桌面常用字段、按需手势和旧按键草稿
+node tools/module-density-smoke.js # 弹出菜单、主题、工具栏、符号面板的渐进展开
+node tools/definition-tools-smoke.js # 搜索、按需新建、取消和新定义定位
 node tools/editor-consistency-smoke.js # 53 项：统一提交校验、草稿移动、六类 JSON 导出、列表返回与手机当前键预览
 node tools/batch-editor-smoke.js # 33 项：多选、部分粘贴预览/取消/应用、整行复制、手机触摸与短视口
 node tools/app-alignment-smoke.js # 新版符号类型、单行缩字与响应式尺寸、背景参数、原生命令、导出和刷新恢复
@@ -63,6 +67,7 @@ node tools/action-navigation-smoke.js
 node tools/toolbar-button-smoke.js
 node tools/workbench-alignment-smoke.js
 node tools/toolbar-icon-tint-smoke.js
+node tools/toolbar-reorder-smoke.js # 工具栏鼠标/触摸拖动、同组取消、撤销、刷新与草稿隔离
 node tools/symbol-default-smoke.js
 ```
 
@@ -91,17 +96,18 @@ node tools/build-examples.js     # 改过 examples/ 或示例打包映射
 - DOM 使用项目已有的 `h`、`clearEl` 和模块模式；新增节点同时更新 `test/dom-stub.js` 的 `buildSkeleton()`。
 - 新增脚本模块时同步 `index.html` 的 `<script>` 顺序、`test/test-core.js` 和 `test/test-ui.js` 的 `load()` 列表。
 - 按键表单位于 `key-editor.js`，手势表单位于 `gesture-editor.js`，编辑会话位于 `edit-session.js`，面板与缓存位于 `workspace.js`。`key-dialog.js` 保留通用窗口、动作编辑器、选择器与状态变体。`workspace.js` 必须在各可选编辑模块之后加载。
-- 顶栏的绿色草稿提示与副标题同一行右侧；布局、popup、主题、工具栏、符号的导入/导出保留各自模块入口，不提升布局文件为全局入口。
+- 顶栏保留草稿状态与撤销/重做，配色、帮助、还原放在工作区选项。导入/导出保留在所属模块，不能把布局导入提升为所有模块的全局入口；主要文件命令与可点击键盘应同屏，不能靠缩小键盘或字号达成。
 - 未应用会话不进入正式文档；取消不能遗留子控件的立即提交。候选在独立 popup 页编辑。自动保存同时保留未应用文本，恢复期间禁止初始化写入覆盖旧缓存；缓存恢复不等于应用。
-- 属性窗默认显示，桌面未选键时内部各分栏收起且禁用；关闭状态与选择状态独立。预览键打开右侧面板，下方行区段/网格键打开大对话框。七个功能标签在桌面与手机上都紧邻预览下缘，等距、不分组；窄屏横滑。手机空面板在标签后随页面排列且隐藏禁用分栏，选键才用底部浮层，并在滚动表单之外保留当前键草稿预览。
+- 桌面空属性窗只提示选键，不展示禁用表单。关闭状态与选择状态独立。预览键打开属性窗，结构区的键打开大对话框；选键后的作用范围、点击动作和提交/取消可直接找到。七个功能标签始终等距排列在预览下缘，窄屏横滑。手机仅在选键后展开底部浮层；很矮的空闲视口可合并提示，但有暂存草稿时仍应告知。
 - 属性面板与大对话框都通过 `FE.createKeySession` 校验和提交。大对话框的移动先暂存，保存时与字段修改一起写入一次撤销记录，取消不得改变文档。定义列表打开属性窗时确保编辑标题可见，关闭后恢复列表位置与对应定义焦点。
 - 七类文件导出都经过 `FE.guardFileExport` 检查未应用 JSON；只能在明确选择已应用内容或 JSON 应用成功后下载。文件状态必须区分未应用草稿与已应用内容的下载状态。
 - `batch-editor.js` 的多选仅面向放置位置；复制内容与选择属于页面临时状态，不导出、不缓存、不接管系统剪贴板。文档改变清空选择，切换布局/片段/功能页退出多选，导入新布局清空复制来源。手机显式多选与 Ctrl/Command 点击共用同一逻辑，多选时禁用排列拖动。
 - 部分粘贴先生成显式 profile 计划、校验并展示影响范围，确认后检查版本再通过一次 `FE.mutate` 提交；取消不修改文档。外观只含 `textSize`/`hintTextSize`/`colors`，附加手势只含 `swipe`/`doubleTap`/`longPress`/`hold`/`drag`，不能写入 `tap`/`modifier` 或几何字段。先在目标 override 中清空对应继承字段，再写直接值，保持 `drag.ref` 等引用语义；不改共享定义、目标变体或独立 popup。
 - 复制整行保留数组/对象形式与行元数据，使用统一事务和布局校验；禁止绕开 `text_editor` 单行约束。新增模块仍须同步 DOM 桩和测试加载列表。
 - 横屏/分体等预览模式切换不关闭面板；失效选择清空并暂存草稿，重新选择原键时恢复。普通控件焦点变化不能当作取消按键选择。
-- 属性面板的字段重建保留滚动和分栏开合状态；页面主分栏的开合缓存使用固定标识（workspace v2），不能按全页 details 顺序恢复，否则右侧动态分栏会污染七个功能页。
-- 七个功能页主分栏默认展开，保持用户手动开合。旧 workspace v1 的 openDetails 顺序数组只丢弃界面开合部分，不丢文档或草稿。
+- 属性面板的字段重建保留滚动和分栏开合状态。页面主分区按固定标识保存偏离 HTML 默认的选择（workspace v3），不能按整页 details 顺序恢复；旧 v1/v2 的文档与未应用草稿都要保留。
+- 七页各自默认只展开所属文件和主要任务；JSON、低频编辑和说明按需显示。v2 的旧默认全开不能把这些区重新全部展开；主动收起、原先手动打开的预览选项仍恢复。跳转到隐藏字段时须展开其祖先，当前文件含未应用 JSON 时必须有可见提示及入口。设计与验收口径见 `docs/interface-design.md`。
+- 行内标题与操作共用卡片底色；「状态」「预览外观」的原生展开入口留在首行，设置内容下展，不能推动主标题或相邻入口。工具栏主栏与展开组直接提供拖动和上/下移，排序不跨组且一次操作可撤销。
 - 还原默认由 `workspace-reset.js` 在备份成功后仅清理本编辑器的两个存储键，保留撤回入口。用户可见文案保留操作与作用范围，源码定位、渲染常量等放到文档或代码注释。
 
 ## 5. Foxy 语义与校验
@@ -156,7 +162,7 @@ node tools/build-examples.js     # 改过 examples/ 或示例打包映射
 - 布局、popup、definitions、theme、symbol 数据要区分文件类型；不要把 `symbols`、`emoji`、`kaomoji` 当布局名。
 - 多文件导入通过 `FE.planFolderImport(entries)` / `FE.buildProfileFromPlan(plan, layoutPath, defsPath)` 规划，definitions 合并不修改输入对象。plan 识别 `foxy.toolbar` / `foxy.keyboard-theme` / `foxy.symbols` / `foxy.emoji` / `foxy.kaomoji`（类型枚举与 App 的 `t90.java` 一致），非 JSON 文件进 `plan.assets`，多份共享定义进 `plan.definitionsList`（默认 `default.json`，`defsPath` 可切换）。
 - `foxy.toolbar` 是独立可编辑文件：`toolbar-editor.js` 编辑组、固定位置和完整 JSON，`toolbar-button.js` 编辑按钮动作与图标。原文与基线存在 `state.toolbarRaw`，`FE.toolbarDocFromStore` 只更新变更字段。配置走统一 mutate / snapshot / restore / autosave；预览状态不导出，未应用 JSON 单独恢复，导出经过草稿守卫。程序不得默默转换旧数组或丢未识别字段。
-- 常驻「导入主题文件夹」读取 JSON 与 SVG 文本、保留字体 File；布局切换通过 `FE.resourcesForLayout` 限定同包及祖先标准目录的共享 JSON，禁止借用兄弟包；definitions 下拉也仅列可用范围。切包清旧配色/工具栏/字体，再装配新资源；字体导入过期结果返回 stale，不允许旧异步读取覆盖新选择。
+- 常驻「导入文件夹」读取 JSON 与 SVG 文本、保留字体 File；布局切换通过 `FE.resourcesForLayout` 限定同包及祖先标准目录的共享 JSON，禁止借用兄弟包；definitions 下拉也仅列可用范围。切包清旧配色/工具栏/字体，再装配新资源；字体导入过期结果返回 stale，不允许旧异步读取覆盖新选择。
 - 工具栏 JSON 中的 icon / activeIcon 优先，散装 SVG 仅按 `FE.toolbarIconMatch` 精确映射补缺。功能键目录的 SVG 由 `FE.mergeFunctionKeyIcons` 合入 profile.icons：已有本地/共享定义或显式清空优先；命名绑定只接受确切文件名或同 ref 放置位置内联 SVG 的完整内容一致证据，不能按包目录名、用途或相似图形猜测。冲突不绑定，不改动作/变体/未声明状态；图标随布局导出和草稿保存。真正未知图标逐项警告并回落文字。资源范围、导出与恢复边界见 `docs/theme-package-import.md`。
 - 图标载荷的 `svg:` / `xml:` 前缀可有可无（App 端 `f52.java` 也是先找前缀、没有就原样用）。编辑器用 `FE.isBareIconMarkup` 认裸 `<svg …` / `<?xml …`，校验只 warn 不 err，图标对话框保存时自动补 `svg:` 前缀。
 - 单文件、示例或 JSON 导入后清空 `state.folderPlan`、`state.folderDefs`、`state.folderLayoutPath`、`state.folderHint`。

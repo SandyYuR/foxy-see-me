@@ -13,25 +13,33 @@
       <div class="topbar-title">
         <h1><a class="brand-link" id="repo-title-link"
             href="https://github.com/SandyYuR/foxy-see-me" target="_blank" rel="noopener noreferrer"
-            title="打开本项目的 GitHub 仓库"><span class="logo" aria-hidden="true">🦊</span>小狐狸 see me</a><a class="repo-link repo-link-title" id="repo-link"
+            title="打开本项目的 GitHub 仓库"><span class="logo" aria-hidden="true">🦊</span>小狐狸 see me</a></h1>
+        <div class="topbar-subline"><h2>键盘布局编辑器</h2><span id="draft-save-status" class="draft-save-status" role="status" aria-live="polite"></span></div>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" id="top-undo" class="mini-button workbench-icon" disabled aria-label="撤销" aria-keyshortcuts="Control+Z Meta+Z" data-tip="撤销 · Ctrl/⌘ Z"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 4-5 5 5 5M3 9h10a6 6 0 0 1 0 12"/></svg></button>
+        <button type="button" id="top-redo" class="mini-button workbench-icon" disabled aria-label="重做" aria-keyshortcuts="Control+Y Meta+Shift+Z" data-tip="重做 · Ctrl Y / ⌘ ⇧ Z"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 4 5 5-5 5M21 9H11a6 6 0 0 0 0 12"/></svg></button>
+        <details id="workspace-options" class="workspace-options">
+          <summary class="workbench-icon" aria-label="工作区选项" title="工作区选项"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg></summary>
+          <div class="workspace-options-body"><strong>工作区选项</strong>
+          <a id="repo-link"
           href="https://github.com/SandyYuR/foxy-see-me" target="_blank" rel="noopener noreferrer"
           title="本项目的 GitHub 仓库（源码 / 问题反馈）" aria-label="本项目的 GitHub 仓库（源码 / 问题反馈）">
           <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
-        </a></h1>
-        <div class="topbar-subline"><h2>Foxy 键盘布局可视化编辑器<span class="editor-format-note"> · 匹配 <code>foxy.keyboard-layout</code> JSON 格式（仿
-          <a href="https://github.com/SandyYuR/f5a-see-me" target="_blank" rel="noopener noreferrer">f5a-see-me</a>）</span></h2><div class="workspace-draft-actions"><span id="draft-save-status" class="draft-save-status" role="status" aria-live="polite"></span><button id="workspace-reset" type="button" class="workspace-reset-button" title="恢复网页初次打开时的文件、预览与编辑状态；保留一份可撤回的备份">还原默认</button><button id="workspace-reset-undo" type="button" class="workspace-reset-button" hidden title="恢复最近一次还原默认之前的文件和未应用草稿">撤回还原</button></div></div>
-      </div>
-      <div class="topbar-actions">
+          项目与反馈</a>
         <!-- 网页配色：自动跟随系统 / 亮色 / 暗色（三图标按钮，默认自动）。
              与键盘预览的 pt-theme 深浅开关是两回事：这个管整站配色，那个只管键盘。 -->
         <div class="site-theme-group" role="group" aria-label="网页配色">
+          <span>网页配色</span>
           <button type="button" id="site-theme-auto" class="mini-button icon-only site-theme-btn active" title="自动（跟随系统）" aria-label="自动（跟随系统）" aria-pressed="true"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M8 1a7 7 0 0 0 0 14A7 7 0 0 0 8 1Zm0 1.5v11a5.5 5.5 0 0 1 0-11Z"/></svg></button>
           <button type="button" id="site-theme-light" class="mini-button icon-only site-theme-btn" title="亮色" aria-label="亮色" aria-pressed="false"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M8 1.5a.75.75 0 0 1 .75.75v1a.75.75 0 0 1-1.5 0v-1A.75.75 0 0 1 8 1.5Zm4.95 1.8a.75.75 0 0 1 1.06 1.06l-.7.7a.75.75 0 1 1-1.07-1.06l.71-.7ZM14.5 7.25a.75.75 0 0 1 .75.75 6.5 6.5 0 0 1-6.5 6.5.75.75 0 0 1 0-1.5 5 5 0 0 0 5-5 .75.75 0 0 1 .75-.75ZM8 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7ZM2.7 2.55l.7.7a.75.75 0 1 1-1.06 1.07l-.7-.71a.75.75 0 0 1 1.06-1.06ZM1.5 7.25a.75.75 0 0 1 .75.75 5 5 0 0 0 5 5 .75.75 0 0 1 0 1.5A6.5 6.5 0 0 1 .75 8a.75.75 0 0 1 .75-.75Zm.84 4.4.7.71a.75.75 0 1 1-1.06 1.06l-.7-.7a.75.75 0 0 1 1.06-1.07Z"/></svg></button>
           <button type="button" id="site-theme-dark" class="mini-button icon-only site-theme-btn" title="暗色" aria-label="暗色" aria-pressed="false"><svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M13.3 10.2A6.3 6.3 0 0 1 5.8 2.7 6.5 6.5 0 1 0 13.3 10.2Z"/></svg></button>
         </div>
-        <span class="topbar-sep" aria-hidden="true"></span>
-        <button type="button" id="top-undo" class="mini-button" disabled title="撤销 (Ctrl+Z)">↶ 撤销</button>
-        <button type="button" id="top-redo" class="mini-button" disabled title="重做 (Ctrl+Y)">↷ 重做</button>
+          <details class="module-more"><summary>快速上手</summary><p>点键盘上的键修改标签或动作，点「应用」生效。上方箭头可撤销、重做；在对应文件页点「导出」才会生成下载。</p><a href="./README.md" target="_blank" rel="noopener">完整使用说明</a></details>
+          <button id="workspace-reset" type="button" class="workspace-reset-button" title="还原前会备份当前文件与草稿，可撤回">还原默认</button>
+          <button id="workspace-reset-undo" type="button" class="workspace-reset-button" hidden>撤回还原</button>
+          </div>
+        </details>
       </div>
     </div>
   </header>
@@ -41,11 +49,11 @@
     <div class="editing-workspace" id="editing-workspace">
     <!-- ===================== 布局预览 ===================== -->
     <details class="panel preview-panel" open>
-      <summary id="preview-panel-title">布局预览（实时渲染，点击按键即可编辑）</summary>
+      <summary id="preview-panel-title" title="展开或收起键盘预览">键盘预览</summary>
       <div class="preview-toolbar">
         <div class="layout-tabs" id="layout-tabs"></div>
         <details class="preview-control-group" id="preview-state-controls">
-          <summary>状态模拟 <span id="pt-state-summary">未启用</span></summary>
+          <summary aria-describedby="pt-state-summary" title="模拟组字、修饰键与方向，不修改布局文件">状态</summary>
         <div class="preview-toggles">
           <!-- 键盘状态开关（Shift/组字/ASCII/停用/分体/状态标签/高度）只对**布局**有意义；
                切到「符号面板」页时整组隐藏，只留下面的深浅配色（符号面板底也跟它走）。
@@ -85,8 +93,8 @@
              切到符号面板页时**四个滑杆隐藏**（符号面板的尺寸由布局高度与按键外观推出来，
              在符号页摆一排"改键盘几何"的滑杆既改不动它、又是噪音），
              但**深浅下拉保留** —— 符号面板底也跟它走。由 syncPreviewPanelChrome 控制。 -->
-        <details class="preview-control-group">
-          <summary>预览外观 <span>不写入文件</span></summary>
+        <details class="preview-control-group" id="preview-appearance-controls">
+          <summary title="调节预览尺寸、配色和标记，不修改布局文件">预览外观</summary>
         <div class="preview-toggles preview-toggles-geom">
           <div class="pt-geom-sliders" id="pt-geom-sliders">
             <!-- 高度：模拟手机上键盘高度占屏幕的百分比（Foxy 设置里的键盘高度），只拉高预览、不改宽不改字 -->
@@ -132,6 +140,7 @@
           </select></label>
         </div>
         </details>
+        <span id="pt-state-summary" class="preview-state-summary"></span>
       </div>
       <div class="preview-stage">
         <!-- 键盘上方的工具栏（App 的 os.java：候选栏与键面之间的那一条）。
@@ -140,7 +149,9 @@
              内容由 toolbar-preview.js 渲染；纯预览，不写进任何 Foxy 文件。 -->
         <div id="preview-kb" class="kb kb-light"><div id="preview-toolbar" class="kbt" hidden></div></div>
       </div>
-      <details class="preview-legend-details"><summary>查看按键标记说明</summary>
+      <div class="preview-footer">
+      <div id="preview-meta" class="status"></div>
+      <details class="preview-legend-details"><summary aria-label="按键标记说明" title="按键标记说明">图例</summary>
       <div class="preview-legend">
         开启「预览外观 → 编辑角标」后：<span class="lg-lp">右上蓝色 = 长按提示</span>（longPress.label，如 ⌫、⇪）·
         <span class="lg-hold">右上橙色 = 按住提示</span>（hold.label，如语音）·
@@ -150,10 +161,11 @@
         <span class="lg-sel">黄色框 = 选中按键</span>
       </div>
       </details>
-      <div id="preview-meta" class="status"></div>
       <div id="batch-key-tools" class="batch-key-tools" aria-label="批量编辑按键"></div>
+      </div>
     </details>
 
+    <div class="workspace-navigation">
     <div class="tabs" role="tablist" aria-label="编辑器功能">
       <button type="button" role="tab" id="nav-layout" class="tab active" data-tab="tab-layout" aria-controls="tab-layout" aria-selected="true" tabindex="0">布局编辑</button>
       <button type="button" role="tab" id="nav-keys" class="tab" data-tab="tab-keys" aria-controls="tab-keys" aria-selected="false" tabindex="-1">按键定义</button>
@@ -163,33 +175,37 @@
       <button type="button" role="tab" id="nav-theme" class="tab" data-tab="tab-theme" aria-controls="tab-theme" aria-selected="false" tabindex="-1">主题</button>
       <button type="button" role="tab" id="nav-symbols" class="tab" data-tab="tab-symbols" aria-controls="tab-symbols" aria-selected="false" tabindex="-1">符号面板</button>
     </div>
+    <nav class="page-navigator" aria-label="当前工作文件与定位">
+      <span id="current-file" class="current-file" role="status"></span>
+      <button type="button" id="jump-json-draft" class="mini-button" hidden>查看草稿</button>
+      <select id="section-jump" class="mini-select" aria-label="跳到当前页的编辑分区" title="展开并定位到分区"><option value="">本页定位…</option></select>
+    </nav>
+    </div>
     <aside id="key-inspector" class="key-inspector is-empty" aria-label="按键属性"></aside>
     </div>
-    <nav class="page-navigator" aria-label="当前工作文件与定位">
-      <span id="current-file" class="current-file"></span>
-      <label>本页定位 <select id="section-jump" class="mini-select" aria-label="跳到当前页的编辑分区"><option value="">选择分区…</option></select></label>
-    </nav>
 
     <!-- ===================== 布局编辑 ===================== -->
     <section class="tabpanel active" id="tab-layout" role="tabpanel" aria-labelledby="nav-layout">
       <div class="workbench">
         <div class="col-main">
           <details class="card" open>
-            <summary>布局与文件操作</summary>
+            <summary>布局文件</summary>
             <div class="toolbar">
-              <button id="op-import" class="mini-button">导入 JSON</button>
-              <button id="op-import-folder" class="mini-button">导入主题文件夹</button>
+              <button id="op-import" class="mini-button" title="打开布局 JSON 文件">导入</button>
+              <button id="op-import-folder" class="mini-button" title="同时导入布局、配色、图标与字体">导入文件夹</button>
               <input id="op-import-file" type="file" accept="application/json,.json" hidden>
-              <button id="op-export" class="mini-button">导出 JSON</button>
-              <button id="op-export-defs" class="mini-button" hidden title="把共享定义还原为 definitions.json">导出 definitions</button>
-              <select id="op-example" class="mini-select wide"></select>
-              <button id="op-load-example" class="mini-button">加载示例</button>
+              <button id="op-export" class="mini-button primary" title="下载已应用的布局 JSON">导出</button>
+              <button id="op-export-defs" class="mini-button" hidden title="下载独立的共享定义文件">导出共享定义</button>
             </div>
+            <details class="module-more" id="layout-file-options"><summary>示例与文件设置</summary>
+            <div class="toolbar"><select id="op-example" class="mini-select wide" aria-label="布局示例"></select><button id="op-load-example" class="mini-button">加载示例</button></div>
             <div class="form-row form-inline">
-              <label class="mini-label">作者 author</label>
+              <label class="mini-label" for="op-author">作者</label>
               <input id="op-author" type="text" class="mini-input wide" placeholder="显示在方案选择器中">
               <label class="check"><input type="checkbox" id="op-type" checked> 导出时包含 type 字段</label>
             </div>
+            <div id="op-path-hint" class="status dim">布局文件放入 <code>foxy/frontend/layouts/</code> 后，在 Foxy 设置中选用。</div>
+            </details>
             <div id="op-folder" class="form-row form-inline" hidden>
               <label class="mini-label">包内布局</label>
               <select id="op-folder-layout" class="mini-select wide" aria-label="文件夹内的布局文件"></select>
@@ -199,7 +215,6 @@
             <div id="op-folder-defs-row" class="form-row form-inline" hidden>
               <label class="mini-label">共享定义</label>
               <select id="op-folder-defs" class="mini-select wide" aria-label="文件夹内的共享定义文件"></select>
-              <span class="status dim">definitions/*.json 各自是一份 profile</span>
             </div>
             <div id="op-folder-popup-row" class="form-row form-inline" hidden>
               <label class="mini-label" for="op-folder-popup">包内弹出菜单</label>
@@ -214,11 +229,10 @@
             <div id="op-folder-report" class="status"></div>
             <div id="layout-file-status" class="file-save-status" role="status"></div>
             <div id="op-status" class="status"></div>
-            <div id="op-path-hint" class="status dim">布局文件请放置于 <code>&lt;外部存储&gt;/foxy/frontend/layouts/&lt;profile&gt;.json</code> 后在 Foxy 设置中选择。</div>
           </details>
 
-          <details class="card" open>
-            <summary>布局编辑</summary>
+          <details class="card">
+            <summary>布局结构</summary>
             <div class="toolbar">
               <select id="layout-select" class="mini-select wide" aria-label="命名布局"></select>
               <button id="layout-add" class="mini-button">新建</button>
@@ -226,7 +240,7 @@
               <button id="layout-rename" class="mini-button">重命名</button>
               <button id="layout-del" class="mini-button danger">删除</button>
             </div>
-            <div id="layout-settings" class="settings-block">
+            <details id="layout-settings" class="settings-block module-more"><summary>高度、边距与变体</summary>
               <div id="ls-geometry-scope" class="status"></div>
               <div class="mini-title">布局高度覆盖（可选，百分比 10–90）</div>
               <div class="form-grid-2 height-override-grid">
@@ -260,12 +274,12 @@
               </div>
               <div class="mini-title">布局变体（状态条件 → 使用其他命名布局）</div>
               <div id="layout-variants"></div>
-            </div>
+            </details>
             <div id="layout-sections"></div>
           </details>
 
-          <details class="card" id="layout-json-card" open>
-            <summary>布局 JSON（实时同步；可直接编辑后“应用”）</summary>
+          <details class="card" id="layout-json-card">
+            <summary>布局 JSON</summary>
             <div class="toolbar">
               <button id="json-check" class="mini-button">检查语法</button>
               <button id="json-apply" class="mini-button primary">应用</button>
@@ -283,30 +297,28 @@
     <!-- ===================== 按键定义 ===================== -->
     <section class="tabpanel" id="tab-keys" role="tabpanel" aria-labelledby="nav-keys">
       <details class="card" open>
-        <summary>按键定义（keys）— 可复用按键与手势</summary>
-        <div class="def-toolbar">
+        <summary>按键定义</summary>
+        <div class="def-toolbar def-toolbar-create">
           <div class="def-tool-group">
             <span class="search-wrap">
-              <input id="keys-filter" type="text" class="mini-input" placeholder="搜索：名称 / 引用">
+              <input id="keys-filter" type="text" class="mini-input" aria-label="搜索按键定义" placeholder="名称或引用">
               <button id="keys-filter-clear" type="button" class="search-clear" hidden title="清空搜索" aria-label="清空搜索">✕</button>
             </span>
             <button id="keys-search" type="button" class="mini-button">搜索</button>
           </div>
-          <div class="def-tool-group">
-            <input id="keys-new" type="text" class="mini-input" placeholder="新按键定义名称，如 my.tab">
-            <button id="keys-add" type="button" class="mini-button primary">+ 新建按键定义</button>
+          <button id="keys-create" type="button" class="mini-button" aria-label="新建按键定义" aria-expanded="false" aria-controls="keys-create-fields">新建</button>
+          <div id="keys-create-fields" class="def-tool-group" hidden>
+            <input id="keys-new" type="text" class="mini-input" aria-label="按键定义名称" placeholder="名称，如 my.tab">
+            <button id="keys-add" type="button" class="mini-button primary">创建</button>
           </div>
         </div>
         <div id="keys-list"></div>
       </details>
       <!-- 自定义图标（顶层 icons）：键的 icon 除四个内置名外，还可以是这里的名字 -->
-      <details class="card" open>
-        <summary>自定义图标（icons）— 键的 icon 可引用这里的名字</summary>
+      <details class="card">
+        <summary>自定义图标</summary>
         <div class="def-toolbar">
-          <div class="def-tool-group">
-            <input id="icons-new" type="text" class="mini-input" placeholder="新图标名，如 foxy.heart">
-            <button id="icons-add" type="button" class="mini-button primary">+ 新建自定义图标</button>
-          </div>
+          <button id="icons-add" type="button" class="mini-button" aria-label="新建自定义图标" aria-haspopup="dialog">新建</button>
         </div>
         <div id="icons-list"></div>
       </details>
@@ -315,35 +327,37 @@
     <!-- ===================== 动作与宏 ===================== -->
     <section class="tabpanel" id="tab-actions" role="tabpanel" aria-labelledby="nav-actions">
       <details class="card" open>
-        <summary>动作定义（actions）</summary>
-        <div class="def-toolbar">
+        <summary>动作定义</summary>
+        <div class="def-toolbar def-toolbar-create">
           <div class="def-tool-group">
             <span class="search-wrap">
-              <input id="actions-filter" type="text" class="mini-input" placeholder="搜索：名称 / 动作内容">
+              <input id="actions-filter" type="text" class="mini-input" aria-label="搜索动作" placeholder="名称或动作内容">
               <button id="actions-filter-clear" type="button" class="search-clear" hidden title="清空搜索" aria-label="清空搜索">✕</button>
             </span>
             <button id="actions-search" type="button" class="mini-button">搜索</button>
           </div>
-          <div class="def-tool-group">
-            <input id="actions-new" type="text" class="mini-input" placeholder="新动作名称，如 editor.select_all">
-            <button id="actions-add" type="button" class="mini-button primary">+ 新建动作</button>
+          <button id="actions-create" type="button" class="mini-button" aria-label="新建动作" aria-expanded="false" aria-controls="actions-create-fields">新建</button>
+          <div id="actions-create-fields" class="def-tool-group" hidden>
+            <input id="actions-new" type="text" class="mini-input" aria-label="动作名称" placeholder="名称，如 editor.select_all">
+            <button id="actions-add" type="button" class="mini-button primary">创建</button>
           </div>
         </div>
         <div id="actions-list"></div>
       </details>
-      <details class="card" open>
-        <summary>宏（macros）</summary>
-        <div class="def-toolbar">
+      <details class="card">
+        <summary>宏</summary>
+        <div class="def-toolbar def-toolbar-create">
           <div class="def-tool-group">
             <span class="search-wrap">
-              <input id="macros-filter" type="text" class="mini-input" placeholder="搜索：名称 / 步骤内容">
+              <input id="macros-filter" type="text" class="mini-input" aria-label="搜索宏" placeholder="名称或步骤内容">
               <button id="macros-filter-clear" type="button" class="search-clear" hidden title="清空搜索" aria-label="清空搜索">✕</button>
             </span>
             <button id="macros-search" type="button" class="mini-button">搜索</button>
           </div>
-          <div class="def-tool-group">
-            <input id="macros-new" type="text" class="mini-input" placeholder="新宏名称，如 delete_to_line_start">
-            <button id="macros-add" type="button" class="mini-button primary">+ 新建宏</button>
+          <button id="macros-create" type="button" class="mini-button" aria-label="新建宏" aria-expanded="false" aria-controls="macros-create-fields">新建</button>
+          <div id="macros-create-fields" class="def-tool-group" hidden>
+            <input id="macros-new" type="text" class="mini-input" aria-label="宏名称" placeholder="名称，如 delete_to_line_start">
+            <button id="macros-add" type="button" class="mini-button primary">创建</button>
           </div>
         </div>
         <div id="macros-list"></div>
@@ -358,27 +372,37 @@
           <button id="popup-import" class="mini-button">导入 JSON</button>
           <input id="popup-import-file" type="file" accept="application/json,.json" hidden>
           <button id="popup-export" class="mini-button">导出 JSON</button>
-          <select id="popup-example" class="mini-select wide"></select>
-          <button id="popup-load-example" class="mini-button">加载示例</button>
         </div>
-        <div class="form-row form-inline">
-          <label class="mini-label">作者 author</label>
-          <input id="popup-author" type="text" class="mini-input" placeholder="显示在弹出菜单选择器中">
-        </div>
-        <div id="popup-status" class="status"></div>
-        <div class="status dim">文件请放置于 <code>&lt;外部存储&gt;/foxy/frontend/popups/&lt;profile&gt;.json</code></div>
+        <div id="popup-status" class="status" role="status"></div>
+        <details class="module-more">
+          <summary>示例、作者与安装位置</summary>
+          <div class="toolbar">
+            <select id="popup-example" class="mini-select wide" aria-label="弹出菜单示例"></select>
+            <button id="popup-load-example" class="mini-button">加载示例</button>
+          </div>
+          <div class="form-row form-inline">
+            <label class="mini-label" for="popup-author">作者</label>
+            <input id="popup-author" type="text" class="mini-input" placeholder="显示在弹出菜单选择器中">
+          </div>
+          <div class="status dim">导出后放入 <code>foxy/frontend/popups/</code>。</div>
+        </details>
       </details>
-      <details class="card" open>
+      <details class="card">
         <summary>弹出效果预览</summary>
         <div id="popup-preview"></div>
       </details>
       <details class="card" open>
-        <summary>弹出菜单键定义（schemas）</summary>
+        <summary>弹出菜单键定义</summary>
         <div class="form-row form-inline">
-          <label class="mini-label">schema</label>
+          <label class="mini-label" for="popup-schema">输入方案</label>
           <select id="popup-schema" class="mini-select"></select>
-          <button id="popup-schema-add" class="mini-button">+ 新增</button>
-          <button id="popup-schema-del" class="mini-button danger">删除</button>
+          <details class="module-more">
+            <summary>管理方案</summary>
+            <div class="toolbar">
+              <button id="popup-schema-add" class="mini-button">新增方案</button>
+              <button id="popup-schema-del" class="mini-button danger">删除方案</button>
+            </div>
+          </details>
         </div>
         <div id="popup-validation" class="status"></div>
         <div class="def-toolbar">
@@ -389,16 +413,20 @@
             </span>
             <button id="popup-search" type="button" class="mini-button">搜索</button>
           </div>
+          <div class="def-tool-group">
+            <input id="popup-new" type="text" class="mini-input" aria-label="新弹出键名称" placeholder="新 popupKey，如 q">
+            <button id="popup-add" type="button" class="mini-button primary">+ 添加按键</button>
+          </div>
         </div>
         <div id="popup-keys"></div>
       </details>
-      <details class="card" open>
-        <summary>弹出菜单 JSON（实时同步；可直接编辑后“应用”）</summary>
+      <details class="card">
+        <summary>弹出菜单 JSON</summary>
         <div class="toolbar">
           <button id="popup-json-apply" class="mini-button primary">应用</button>
           <button id="popup-json-format" class="mini-button">格式化并修复</button>
         </div>
-        <textarea id="popup-json" class="json-editor" spellcheck="false"></textarea>
+        <textarea id="popup-json" class="json-editor" spellcheck="false" aria-label="弹出菜单 JSON"></textarea>
         <div id="popup-json-status" class="status"></div>
       </details>
     </section>
@@ -411,62 +439,63 @@
           <button id="th-import" class="mini-button">导入 JSON</button>
           <input id="th-import-file" type="file" accept="application/json,.json" hidden>
           <button id="th-export" class="mini-button">导出 JSON</button>
-          <select id="th-example" class="mini-select wide"></select>
-          <button id="th-load-example" class="mini-button">加载示例</button>
         </div>
         <div class="form-row form-inline">
-          <label class="mini-label">主题名称</label>
+          <label class="mini-label" for="th-name">主题名称</label>
           <input id="th-name" type="text" class="mini-input" placeholder="例如：我的主题">
-        </div>
-        <div class="form-row form-inline">
-          <label class="mini-label">作者 author</label>
-          <input id="th-author" type="text" class="mini-input" placeholder="主题作者（可选）">
-        </div>
-        <div class="form-row form-inline">
-          <label class="mini-label">正在编辑</label>
+          <label class="mini-label" for="th-slot">编辑配色</label>
           <select id="th-slot" class="mini-select">
             <option value="light">浅色配色</option>
             <option value="dark">深色配色</option>
           </select>
         </div>
-        <div id="th-status" class="status"></div>
-        <div class="status dim">浅色、深色分别编辑，上方预览会同步切换。按键边框等开关仅用于预览。</div>
-        <div class="status dim">导出后放入 <code>foxy/frontend/themes/</code>，再在 Foxy 中选择该主题。</div>
+        <div id="th-status" class="status" role="status"></div>
+        <details class="module-more">
+          <summary>示例、作者与使用说明</summary>
+          <div class="toolbar">
+            <select id="th-example" class="mini-select wide" aria-label="主题示例"></select>
+            <button id="th-load-example" class="mini-button">加载示例</button>
+          </div>
+          <div class="form-row form-inline">
+            <label class="mini-label" for="th-author">作者</label>
+            <input id="th-author" type="text" class="mini-input" placeholder="主题作者（可选）">
+          </div>
+          <div class="status dim">浅色、深色分别编辑，上方预览会同步切换。按键边框等开关仅用于预览。</div>
+          <div class="status dim">导出后放入 <code>foxy/frontend/themes/</code>，再在 Foxy 中选择该主题。</div>
+        </details>
       </details>
-      <details class="card" open>
-        <summary>主题校验</summary>
+      <details class="card">
+        <summary>主题校验 <span id="th-validation-count" role="status"></span></summary>
         <div id="th-validation" class="status"></div>
       </details>
       <details class="card" open>
         <summary>整体配色</summary>
         <div id="th-colors"></div>
       </details>
-      <details class="card" open>
+      <details class="card">
         <summary>背景图片</summary>
         <button type="button" id="th-image-pick" class="mini-button">选择主题图片目录</button>
         <input id="th-image-files" type="file" webkitdirectory multiple hidden>
         <div id="th-image-status" class="status dim" role="status"></div>
         <div id="th-backgrounds"></div>
       </details>
-      <details class="card" open>
+      <details class="card">
         <summary>按键分类配色</summary>
         <div id="th-keytypes"></div>
       </details>
-      <details class="card" open>
-        <summary>主题 JSON（实时同步；可直接编辑后“应用”）</summary>
+      <details class="card">
+        <summary>主题 JSON</summary>
         <div class="toolbar">
           <button id="th-json-apply" class="mini-button primary">应用</button>
           <button id="th-json-format" class="mini-button">格式化并修复</button>
         </div>
-        <textarea id="th-json" class="json-editor" spellcheck="false"></textarea>
+        <textarea id="th-json" class="json-editor" spellcheck="false" aria-label="主题 JSON"></textarea>
         <div id="th-json-status" class="status"></div>
       </details>
-      <details class="card" open>
+      <details class="card">
         <summary>工具栏图标与符号字体</summary>
-        <div class="status dim">工具栏可横向滑动查看。图标可在「工具栏」页单独导出 JSON；字体仅用于预览，两者均不随配色文件导出。</div>
-        <div class="status dim">可一次导入多个 SVG，按文件名匹配按钮；名称以“激活”结尾的图标用于选中状态。</div>
         <div class="toolbar">
-          <button id="pt-toolbar-icons-pick" class="mini-button">导入工具栏图标（多个 SVG）</button>
+          <button id="pt-toolbar-icons-pick" class="mini-button">导入 SVG 图标</button>
           <input id="pt-toolbar-icons-file" type="file" accept=".svg,image/svg+xml" multiple hidden>
           <button id="pt-toolbar-reset" class="mini-button">清除导入的图标</button>
         </div>
@@ -475,12 +504,16 @@
           <label class="check"><input type="checkbox" id="pt-toolbar" checked> 在预览里显示工具栏</label>
         </div>
         <div class="toolbar">
-          <button id="pt-font-pick" class="mini-button">导入符号字体（.otf / .ttf）</button>
+          <button id="pt-font-pick" class="mini-button">导入预览字体</button>
           <input id="pt-font-file" type="file" accept=".otf,.ttf,.ttc,.otc" hidden>
           <button id="pt-font-clear" class="mini-button">移除预览字体</button>
         </div>
         <div id="pt-font-status" class="status"></div>
-        <div class="status dim">导入字体后会提示缺失的字符。字体文件不缓存，刷新后需重新选择。</div>
+        <details class="module-more">
+          <summary>图标匹配、字体格式与导出</summary>
+          <div class="status dim">工具栏可横向滑动查看。可多选 SVG，按文件名匹配按钮；“激活”结尾的图标用于选中状态。图标在「工具栏」页导出，不随配色文件导出。</div>
+          <div class="status dim">符号字体支持 OTF、TTF 和字体集合。字体仅用于预览；缺字会提示，刷新后需重新选择。</div>
+        </details>
       </details>
     </section>
 
@@ -492,40 +525,51 @@
           <button id="tb-import" class="mini-button">导入 JSON</button>
           <input id="tb-import-file" type="file" accept="application/json,.json" hidden>
           <button id="tb-export" class="mini-button">导出 JSON</button>
-          <button id="tb-reset" class="mini-button">回到内置顺序</button>
         </div>
-        <div id="tb-source" class="status dim">当前用的是内置默认顺序；导入主题包里的工具栏 JSON 后会换成它的按钮与顺序。</div>
-        <div id="tb-compat" class="status warn" hidden>这是旧式按钮表。编辑器可兼容预览，未经转换的文件不保证能在此版 Foxy 加载。 <button id="tb-convert" class="mini-button">转换为 App 按钮字典</button></div>
-        <label class="check"><input type="checkbox" id="tb-preview" checked> 在预览里显示工具栏</label>
-        <div class="status dim">在上方「预览外观 → 工具栏」查看主栏、展开容器或图标总览。预览不会执行手机动作。</div>
+        <div id="tb-source" class="status dim"></div>
+        <div id="tb-compat" class="status warn" hidden>旧式按钮表可以预览；在新版 Foxy 使用前请转换。 <button id="tb-convert" class="mini-button">转换按钮格式</button></div>
+        <div id="toolbar-file-status" class="file-save-status" role="status"></div>
+        <div id="tb-status" class="status" role="status"></div>
+        <details class="module-more">
+          <summary>预览显示与激活状态</summary>
+          <label class="check"><input type="checkbox" id="tb-preview" checked> 在预览里显示工具栏</label>
+          <div id="tb-preview-states" class="tb-preview-states"></div>
+          <div class="status dim">在上方预览可切换主栏、展开组或图标总览。这里的开关不写入文件，也不执行手机动作。</div>
+        </details>
+        <details class="module-more">
+          <summary>恢复内置工具栏</summary>
+          <div class="status dim">移除这份工具栏的自订按钮、图标和顺序，不改动布局或配色。</div>
+          <button id="tb-reset" class="mini-button">恢复内置工具栏</button>
+        </details>
       </details>
       <details class="card" open>
-        <summary>出现哪些按钮</summary>
+        <summary>主栏按钮</summary>
         <div class="toolbar">
-          <select id="tb-add-select" class="mini-select wide"></select>
+          <select id="tb-add-select" class="mini-select wide" aria-label="选择要加入的按钮"></select>
           <select id="tb-add-group" class="mini-select" aria-label="按钮加入分组"><option value="main">主栏</option><option value="expanded">展开组</option></select>
-          <button id="tb-add" class="mini-button">加入工具栏</button>
+          <button id="tb-add" class="mini-button primary">加入工具栏</button>
           <button id="tb-create" class="mini-button">新建自订按钮</button>
         </div>
         <div id="tb-main" class="tb-list"></div>
-        <div class="status dim">主栏首项可固定在左侧，末项可固定在右侧。主栏列表为空时，实机回落到内置主栏。</div>
       </details>
-      <details class="card" open>
+      <details class="card">
         <summary>展开组（键盘工具）</summary>
         <div id="tb-expanded" class="tb-list"></div>
       </details>
-      <details class="card" open>
+      <details class="card">
         <summary>按钮名称</summary>
         <div id="tb-labels"></div>
       </details>
-      <details class="card" open>
+      <details class="card">
         <summary>工具栏 JSON</summary>
-        <p class="dim">在这里定义自订按钮、点按与长按、容器及图标。工具栏动作使用 <code>{"type":"app","action":"show_clipboard"}</code>，与布局里的 <code>command</code> 不同。文本处理按钮的长按菜单由 Foxy 固定。</p>
         <div class="toolbar"><button id="tb-json-apply" class="mini-button primary">应用</button><button id="tb-json-discard" class="mini-button">放弃 JSON 草稿</button></div>
         <textarea id="tb-json" class="json-editor" spellcheck="false" aria-label="工具栏 JSON"></textarea>
+        <div id="tb-json-status" class="status" role="status"></div>
+        <details class="module-more">
+          <summary>工具栏动作写法</summary>
+          <div class="status dim">工具栏使用 <code>{"type":"app","action":"show_clipboard"}</code>，不是布局里的 <code>command</code>。文本处理按钮的长按菜单由 Foxy 固定。</div>
+        </details>
       </details>
-      <div id="toolbar-file-status" class="file-save-status" role="status"></div>
-      <div id="tb-status" class="status"></div>
     </section>
 
     <!-- ===================== 符号面板（symbols / emoji / kaomoji） ===================== -->
@@ -536,27 +580,32 @@
           <button id="sym-import" class="mini-button">导入 JSON</button>
           <input id="sym-import-file" type="file" accept="application/json,.json" hidden>
           <button id="sym-export" class="mini-button">导出 JSON</button>
-          <select id="sym-example" class="mini-select wide"></select>
-          <button id="sym-load-example" class="mini-button">加载示例</button>
-        </div>
-        <div class="form-row form-inline">
-          <label class="mini-label">类别</label>
+          <label class="mini-label" for="sym-kind">类别</label>
           <select id="sym-kind" class="mini-select">
             <option value="symbols">符号</option>
             <option value="emoji">表情</option>
             <option value="kaomoji">颜文字</option>
           </select>
         </div>
-        <div id="sym-status" class="status"></div>
-
+        <div id="sym-status" class="status" role="status"></div>
+        <div id="sym-checks" class="status"></div>
+        <details class="module-more">
+          <summary>示例与安装位置</summary>
+          <div class="toolbar">
+            <select id="sym-example" class="mini-select wide" aria-label="符号面板示例"></select>
+            <button id="sym-load-example" class="mini-button">加载示例</button>
+          </div>
+          <div id="sym-install" class="status dim"></div>
+        </details>
       </details>
-      <details class="card" open>
+      <details class="card">
         <summary>面板选项</summary>
         <div class="form-row form-inline">
           <label class="mini-label check">
             <input id="sym-multiline" type="checkbox"> 每行显示一项（适合颜文字和长文本）
           </label>
         </div>
+        <div class="status dim">关闭时每行六项。长文本保持单行，并自动缩小。</div>
       </details>
       <details class="card" open>
         <summary>分组与条目</summary>
@@ -570,18 +619,18 @@
           </div>
           <div class="def-tool-group">
             <input id="sym-new" type="text" class="mini-input" placeholder="新分组名称（如 常用）">
-            <button id="sym-add" type="button" class="mini-button">+ 新建分组</button>
+            <button id="sym-add" type="button" class="mini-button primary">+ 新建分组</button>
           </div>
         </div>
         <div id="sym-list"></div>
       </details>
-      <details class="card" open>
-        <summary>符号面板 JSON（实时同步；可直接编辑后“应用”）</summary>
+      <details class="card">
+        <summary>符号面板 JSON</summary>
         <div class="toolbar">
           <button id="sym-json-apply" class="mini-button primary">应用</button>
           <button id="sym-json-format" class="mini-button">格式化并修复</button>
         </div>
-        <textarea id="sym-json" class="json-editor" spellcheck="false"></textarea>
+        <textarea id="sym-json" class="json-editor" spellcheck="false" aria-label="符号面板 JSON"></textarea>
         <div id="sym-json-status" class="status"></div>
       </details>
     </section>

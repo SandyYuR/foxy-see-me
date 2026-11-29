@@ -9,15 +9,19 @@ function refreshPreview() { if(FE.renderPreviewOnly) FE.renderPreviewOnly(); }
 // recovery-record and per-definition details have their own state and must not
 // shift the positions of sections belonging to the document tabs.
 var pageSections={};
+var sectionDefaults={};
 function registerPageSection(key,anchor){
   var node=anchor;
   while(node&&node.tagName!=='DETAILS')node=node.parentNode;
-  if(node){pageSections[key]=node;node.setAttribute('data-workspace-section',key);}
+  if(node){pageSections[key]=node;sectionDefaults[key]=node.open;node.setAttribute('data-workspace-section',key);}
 }
 ['preview-panel-title','pt-state-group','pt-theme','op-import','layout-select','json-editor',
  'keys-list','icons-list','actions-list','macros-list','popup-import','popup-preview','popup-keys','popup-json',
  'tb-import','tb-main','tb-expanded','tb-labels','tb-json','th-import','th-validation','th-colors','th-backgrounds','th-keytypes','th-json','sym-import','sym-validation','sym-list','sym-json'
 ].forEach(function(id){registerPageSection(id,$(id));});
+['op-import','popup-import','th-import','tb-import','sym-import'].forEach(function(key){
+  if(pageSections[key])pageSections[key].classList.add('module-file-card');
+});
 registerPageSection('preview-legend',document.querySelector('.preview-legend'));
 // A few sections contain only static text or a collection of import controls.
 Array.prototype.forEach.call(document.querySelectorAll('.tabpanel details.card'),function(section){
@@ -29,21 +33,30 @@ Array.prototype.forEach.call(document.querySelectorAll('.tabpanel details.card')
   if(anchor)registerPageSection(parent.id+':'+anchor.id,anchor);
 });
 function capturePageSections(){
-  var result={};Object.keys(pageSections).forEach(function(key){result[key]=pageSections[key].open;});return result;
+  var result={};Object.keys(pageSections).forEach(function(key){if(pageSections[key].open!==sectionDefaults[key])result[key]=pageSections[key].open;});return result;
+}
+function panelFileKind(id) {
+  return ({'tab-popup':'popup', 'tab-theme':'theme', 'tab-toolbar':'toolbar', 'tab-symbols':state.symbolKind})[id] || 'layout';
 }
 FE.renderPageNavigator = function () {
   var select = $('section-jump'), current = $('current-file'), panel = $(state.activeTab || 'tab-layout');
   if (!select || !current || !panel) return;
-  var kinds = {'tab-popup':'popup', 'tab-theme':'theme', 'tab-toolbar':'toolbar', 'tab-symbols':state.symbolKind};
-  var kind = kinds[panel.id] || 'layout', status = $(kind + '-file-status'), editor = fileEditor(kind);
+  var kind = panelFileKind(panel.id), status = $(kind + '-file-status'), editor = fileEditor(kind);
   var present = kind === 'theme' ? state.themeProfile : kind === 'popup' ? state.popupProfile : kind === state.symbolKind ? (state.symbolProfiles || {})[kind] : true;
-  var text = present && status && status.textContent || '尚未加载文件';
+  var pending = !!(editor.read && editor.read() != null);
+  var text = present && status && status.dataset.fileName || '尚未加载文件';
+  if (pending) text += ' · 有未应用 JSON 草稿';
+  else if (present && status) text += status.dataset.exported === 'true' ? ' · 已生成下载' : ' · 未导出';
   if (current.textContent !== text) current.textContent = text;
-  current.title = text;
-  current.classList.toggle('has-draft', !!(editor.read && editor.read() != null));
+  current.title = present && status && status.textContent || text;
+  current.classList.toggle('has-draft', pending);
+  var jump = $('jump-json-draft');
+  if (jump) jump.hidden = !pending;
+  var input = $(editor.id), card = input && input.closest && input.closest('details.card');
+  if (card) card.classList.toggle('has-json-draft', pending);
   if (select.dataset.page === panel.id) return;
   clearEl(select);
-  select.appendChild(h('option', {value:''}, '选择分区…'));
+  select.appendChild(h('option', {value:''}, '本页定位…'));
   select.appendChild(h('option', {value:'preview-panel-title'}, '键盘预览'));
   Array.prototype.forEach.call(panel.querySelectorAll('[data-workspace-section]'), function (section) {
     var title = section.querySelector('summary');
@@ -56,12 +69,32 @@ if ($('section-jump')) $('section-jump').addEventListener('change', function () 
   var section = pageSections[this.value];
   this.value = '';
   if (!section) return;
-  section.open = true;
+  FE.revealDetails(section);
   var title = section.querySelector('summary');
   if (FE.cancelScrollRestore) FE.cancelScrollRestore();
   if (title && title.focus) title.focus({preventScroll:true});
   if (section.scrollIntoView) section.scrollIntoView({block:'start'});
 });
+if ($('jump-json-draft')) $('jump-json-draft').addEventListener('click', function () {
+  var kind = panelFileKind(state.activeTab);
+  FE.leaveKeyEditor(function () {
+    if (kind === 'layout' && state.activeTab !== 'tab-layout') FE.activateTab('tab-layout');
+    var input = $(fileEditor(kind).id);
+    if (!input) return;
+    FE.revealDetails(input);
+    FE.cancelScrollRestore();
+    if (input.scrollIntoView) input.scrollIntoView({block:'center'});
+    input.focus();
+  });
+});
+var optionsMenu = $('workspace-options');
+if (optionsMenu) {
+  document.addEventListener('pointerdown', function (event) { if (optionsMenu.open && !optionsMenu.contains(event.target)) optionsMenu.open = false; });
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape' || !optionsMenu.open || !optionsMenu.contains(event.target)) return;
+    optionsMenu.open = false; optionsMenu.querySelector('summary').focus(); event.preventDefault();
+  });
+}
 var measurePending=false;
 function measureInspector(){
   measurePending=false;
@@ -74,9 +107,10 @@ FE.scheduleInspectorMeasure=function(){
   if(measurePending)return;measurePending=true;
   if(typeof requestAnimationFrame==='function')requestAnimationFrame(measureInspector);else measureInspector();
 };
-function inspectorHeading(host){
+function inspectorHeading(host,scope){
   var heading=h('h3',{id:'key-inspector-title',tabindex:'-1'},'按键属性');
-  host.appendChild(h('div',{class:'inspector-heading'},heading,h('button',{type:'button','aria-label':'关闭按键属性',onclick:function(){
+  if(scope)heading.appendChild(h('span',{class:'inspector-scope'},scope));
+  host.appendChild(h('div',{class:'inspector-heading'},heading,h('button',{type:'button',class:'inspector-close','aria-label':'关闭按键属性',onclick:function(){
     FE.leaveKeyEditor(function(){state.inspectorOpen=false;showEmptyInspector();FE.autosaveDraft();});
   }},'×')));
   return heading;
@@ -91,17 +125,11 @@ function showEmptyInspector(){
   if(host.hidden)return;
   inspectorHeading(host);
   var count=(state.suspendedEdits||[]).length;
-  host.appendChild(h('div',{class:'inspector-context',role:'status'},'未选择按键，请点击预览键盘上的按键。'+(count?' 已保留 '+count+' 份未应用草稿，重新选择原按键即可继续。':'')));
-  var body=h('div',{class:'inspector-body'});
-  ['基本信息','手势','状态变体','按键颜色覆盖','高级','弹出菜单'].forEach(function(title){
-    var section=h('details',{class:'inspector-empty-section'});
-    var summary=h('summary',{'aria-disabled':'true',tabindex:'-1'},h('button',{type:'button',disabled:true},title));
-    summary.addEventListener('click',function(e){e.preventDefault();});
-    summary.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' ')e.preventDefault();});
-    section.addEventListener('toggle',function(){if(section.open)section.open=false;});
-    section.appendChild(summary);body.appendChild(section);
-  });
-  host.appendChild(body);FE.scheduleInspectorMeasure();
+  host.appendChild(h('div',{class:'inspector-empty',role:'status'},
+    h('span',{class:'inspector-empty-mark','aria-hidden':'true'},'⌨︎'),
+    h('span',null,'选择预览中的按键，开始编辑。'),
+    count?h('span',{class:'inspector-retained'},'已保留 '+count+' 份草稿，重选原按键可继续编辑。'):null));
+  FE.scheduleInspectorMeasure();
 }
 function draftIdentity(saved){return FE.stableJson({file:saved.fileName,target:saved.target});}
 function saveSuspended(controller){
@@ -170,10 +198,8 @@ FE.leaveKeyEditor=function(next) {
   }},'应用并继续'));
   return false;
 };
-function labelForTarget(t) {
-  if(t.mode==='definition') return '共享定义 › '+t.name;
-  return t.layoutName+' › '+(t.split?'分体':'常规')+' › 第 '+(t.location.s+1)+' 段 › '+
-    (t.location.r==null?'网格键 '+(t.location.k+1):'第 '+(t.location.r+1)+' 行 · 第 '+(t.location.k+1)+' 键');
+function keyLocationLabel(location) {
+  return location.r==null?'网格键 '+(location.k+1):'第 '+(location.r+1)+' 行 · 第 '+(location.k+1)+' 键';
 }
 FE.openKeyInspector=function(opts) {
   var host=$('key-inspector');
@@ -219,26 +245,32 @@ function mount(opts) {
       }
     }
   }
-  var heading=inspectorHeading(host);
-  var context=h('div',{class:'inspector-context'}), status=h('div',{class:'inspector-draft-status',role:'status','aria-live':'polite'});
+  var shared=opts.mode==='definition', usage=shared?FE.countKeyUsage(opts.name):null;
+  var heading=inspectorHeading(host,shared?'共享定义 · '+usage.count+' 处引用':'仅此位置');
+  var context=h('details',{class:'inspector-context',open:opts.pendingUi&&opts.pendingUi.contextOpen},
+    h('summary',null,shared?'引用详情':'位置与操作',h('span',{class:'inspector-context-meta'},shared?opts.name:keyLocationLabel(opts.location))));
+  var status=h('span',{class:'inspector-draft-status',role:'status'});
   var body=h('div',{class:'inspector-body'}), toolbar=h('div',{class:'inspector-actions'});
   var errors=h('div',{class:'inspector-errors status error',role:'alert'});
   var sample = h('div', {class: 'inspector-sample'},
-    h('div', {class: 'inspector-sample-key'}), h('span', null, '当前键 · 草稿预览'));
-  host.append(context,status,sample,body,errors,toolbar);
+    h('div', {class: 'inspector-sample-key'}), h('span', null, '当前键预览'));
+  body.appendChild(context);toolbar.appendChild(status);
+  host.append(sample,body,errors,toolbar);
   var c={committing:false,confirming:false,previewTarget:opts.mode==='placement'?target:null,hasInvalidGesture:false};
   if (opts.fromDefinitionList) c.listOrigin = {tab: state.activeTab, scrollY: window.scrollY || 0};
   var previewTimer=null;
-  function changed(session) {
+  function changed(session,incompleteGesture) {
     if(state.editorController!==c)return;
     state.editSession=session;
-    status.textContent=session.dirty()?'未应用 · 预览显示当前草稿':'修改此键后，点应用生效';
+    c.hasInvalidGesture=!!incompleteGesture;
+    var message=incompleteGesture?'手势未完成':session.dirty()?'草稿未应用':'';
+    if(status.textContent!==message)status.textContent=message;
     if(state.editorController===c)FE.autosaveDraft();
     if(previewTimer) clearTimeout(previewTimer);
     previewTimer=setTimeout(function(){previewTimer=null;if(state.editorController===c){refreshPreview();FE.autosaveDraft();}},100);
   }
   c.editor=FE.buildKeyEditor(Object.assign({},opts,{
-    surface:{body:body,toolbar:toolbar,close:closeEditor,requestClose:function(){FE.leaveKeyEditor(function(){});},leaveThen:FE.leaveKeyEditor},
+    surface:{body:body,toolbar:toolbar,context:context,close:closeEditor,requestClose:function(){FE.leaveKeyEditor(function(){});},leaveThen:FE.leaveKeyEditor},
     onDraftChange:changed
   }));
   if(!c.editor) {closeEditor();return;}
@@ -252,30 +284,26 @@ function mount(opts) {
     errors.textContent=result.ok?'':result.errors.join('；');
     return result.ok;
   };
-  context.appendChild(h('div',null,labelForTarget(c.editor.session.target)));
   var defName=opts.mode==='definition'?opts.name:opts.placement&&opts.placement.ref;
-  if(opts.mode==='definition') {
-    var usage=FE.countKeyUsage(opts.name);
-    context.appendChild(h('div',{class:'scope-notice'},'编辑共享定义 · 当前工程引用 '+usage.count+' 处（局部覆盖可能遮住修改）'));
+  if(shared) {
+    context.appendChild(h('div',{class:'inspector-context-note'},'修改会更新引用此定义的按键；已有局部覆盖的字段不变。'));
     context.appendChild(h('button',{type:'button',class:'mini-button',onclick:function(){
       FE.showUsageDialog('共享定义 '+opts.name,usage);
     }},'查看引用位置'));
   } else {
-    context.appendChild(h('div',{class:'scope-notice'},'仅修改此处 · 其他位置继续使用原定义'));
+    context.appendChild(h('div',{class:'inspector-context-note'},target.layoutName+' › '+(target.split?'分体':'常规')+' › 第 '+(target.location.s+1)+' 段'));
     if(defName && state.profile.keys && state.profile.keys[defName]) {
       var count=FE.countKeyUsage(defName).count;
-      context.appendChild(h('button',{type:'button',class:'mini-button',onclick:function(){FE.openKeyInspector({mode:'definition',name:defName});}},'编辑共享定义 '+defName+' · '+count+' 处引用'));
+      context.appendChild(h('button',{type:'button',class:'mini-button',onclick:function(){FE.openKeyInspector({mode:'definition',name:defName});}},'编辑共享定义 '+defName+'（'+count+' 处引用）'));
     }
-  }
-  if(opts.mode==='placement') {
     var nav=h('div',{class:'inspector-key-nav'});
     [-1,1].forEach(function(delta){nav.appendChild(h('button',{type:'button',class:'mini-button',onclick:function(){
-      var t=c.editor.session.target, compiled=FE.compileLayout(state.profile,t.layoutName,{split:t.split,noVariants:true,status:state.status});
+      var compiled=FE.compileLayout(state.profile,target.layoutName,{split:target.split,noVariants:true,status:state.status});
       var items=[];FE.eachCompiledKey(compiled,function(item){if(item)items.push(item);});
-      var current=items.findIndex(function(item){return item.s===t.location.s&&item.r===t.location.r&&item.k===t.location.k;});
+      var current=items.findIndex(function(item){return item.s===target.location.s&&item.r===target.location.r&&item.k===target.location.k;});
       var item=items[current+delta];
-      if(item)FE.openKeyInspector({mode:'placement',layoutName:t.layoutName,split:t.split,location:{s:item.s,r:item.r,k:item.k}});
-    }},delta<0?'← 前一个键':'后一个键 →'));});
+      if(current>=0&&item)FE.openKeyInspector({mode:'placement',layoutName:target.layoutName,split:target.split,location:{s:item.s,r:item.r,k:item.k}});
+    }},delta<0?'← 上一键':'下一键 →'));});
     context.appendChild(nav);
     context.appendChild(h('button',{type:'button',class:'mini-button',onclick:function(){
       var t=c.editor.session.target;
@@ -283,11 +311,11 @@ function mount(opts) {
         var keys=FE.sessionContainer(state.profile,t);
         if(keys&&keys[t.location.k])FE.openKeyDialog(Object.assign({},t,{placement:keys[t.location.k]}));
       });
-    }},'更多操作：移动、删除、另存为定义'));
+    }},'移动、删除或另存为定义…'));
   }
   toolbar.appendChild(h('button',{type:'button',onclick:function(){FE.leaveKeyEditor(function(){});}},'取消'));
   toolbar.appendChild(h('button',{type:'button',class:'primary',onclick:function(){if(c.apply())closeEditor();}},'应用'));
-  changed(c.editor.session);refreshPreview();
+  changed(c.editor.session,c.hasInvalidGesture);refreshPreview();
   FE.scheduleInspectorMeasure();
   if (opts.fromDefinitionList && heading.scrollIntoView) {
     var rect = heading.getBoundingClientRect();
@@ -327,7 +355,9 @@ function fileData() {
 }
 FE.renderSaveStatus=function(){
   var banner=$('draft-save-status');
-  if(banner){banner.textContent=state.saveStatus==='error'?'浏览器草稿保存失败，请在对应文件页导出备份。':state.saveStatus==='saved'?'草稿已保存到浏览器':'';
+  if(banner){var savedText=state.saveStatus==='error'?'草稿保存失败，请导出备份':state.saveStatus==='saved'?'草稿已暂存':'';
+    if(banner.textContent!==savedText)banner.textContent=savedText;
+    banner.title=state.saveStatus==='saved'?'仅保存在此浏览器，尚不等于下载文件。':banner.textContent;
     banner.classList.toggle('error',state.saveStatus==='error');}
   fileData().forEach(function(item){
     var element=$(item[3]);
@@ -336,6 +366,9 @@ FE.renderSaveStatus=function(){
       if(parent&&parent.parentNode){element=h('div',{id:item[3],class:'file-save-status'});parent.parentNode.insertBefore(element,parent);}
     }
     if (element) {
+      element.hidden = !!$('current-file');
+      element.dataset.fileName = item[1];
+      element.dataset.exported = String(state.exportBaselines[item[0]] === item[2]);
       var editor = fileEditor(item[0]);
       var pending = editor.id === 'sym-json' && FE.readSymbolJsonDraft
         ? FE.readSymbolJsonDraft(item[0]) !== null : editor.read && editor.read() !== null;
@@ -413,7 +446,7 @@ document.addEventListener('keydown',function(e){
 // Cache UI context independently from exported Foxy documents. Versioned and
 // keyed by this origin/file URL's localStorage; no network storage is involved.
 FE.captureWorkspace=function(){
-  return {version:2,activeTab:state.activeTab,status:state.status,statusSample:state.statusSample,
+  return {version:3,activeTab:state.activeTab,status:state.status,statusSample:state.statusSample,
     inspectorOpen:state.inspectorOpen,suspendedEdits:state.suspendedEdits,
     popupSchema:state.popupSchema,popupSelKey:state.popupSelKey,symbolKind:state.symbolKind,
     forms:state.recoveredForms,
@@ -450,7 +483,7 @@ function recovery(){
   var saved=state.recoveredEdit,w=state.recoveredWorkspace;
   state.cacheRestoring=true;
   try {
-    if(w&&(w.version===1||w.version===2)){
+    if(w&&(w.version===1||w.version===2||w.version===3)){
       state.inspectorOpen=w.inspectorOpen!==false;
       state.suspendedEdits=Array.isArray(w.suspendedEdits)?w.suspendedEdits:[];
       if(w.status)state.status=w.status;
@@ -487,8 +520,10 @@ function recovery(){
     // Version 1 stored one positional array across the entire page. The changing
     // inspector made that array ambiguous; retain the documents/drafts but let
     // page sections use their HTML defaults when migrating that old cache.
-    if(w&&w.version===2&&FE.isPlainObject(w.sectionOpen))Object.keys(pageSections).forEach(function(key){
-      if(typeof w.sectionOpen[key]==='boolean')pageSections[key].open=w.sectionOpen[key];
+    if(w&&(w.version===2||w.version===3)&&FE.isPlainObject(w.sectionOpen))Object.keys(pageSections).forEach(function(key){
+      var open=w.sectionOpen[key];
+      if(w.version===2&&open===true&&pageSections[key].classList.contains('card')&&!sectionDefaults[key])return;
+      if(typeof open==='boolean')pageSections[key].open=open;
     });
     if(w&&Array.isArray(w.dialogs))w.dialogs.forEach(function(saved){
       var restored=false;

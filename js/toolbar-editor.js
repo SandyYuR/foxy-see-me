@@ -30,6 +30,12 @@
     el.className = 'status' + (tone ? ' ' + tone : '');
   }
 
+  function toolbarDraftPending() {
+    if (FE.readToolbarJsonDraft() == null) return false;
+    setStatus('请先应用或放弃工具栏 JSON 草稿，再整理按钮。', 'error');
+    return true;
+  }
+
   /* 当前模型：没有导入过工具栏文件时用内置顺序，labels/icons 为空。 */
   function currentModel() {
     var s = st();
@@ -108,10 +114,103 @@
     return FE.TOOLBAR_BUILTIN_SVG[id] && id !== 'rime_switches' ? '内置图标' : '文字按钮';
   }
 
-  /* 一行 = 图标预览 + 名称 + id + 图标状态 + 上移/下移/移除 */
+  function focusRow(listKey, index, selector) {
+    var host = $('tb-' + listKey);
+    if (!host) return;
+    var row = host.querySelectorAll('.tb-row')[index];
+    var target = row && selector && row.querySelector(selector);
+    if (!target || target.disabled) target = row || host.parentNode.querySelector('summary');
+    if (!target || !target.focus) return;
+    if (selector !== null && FE.cancelScrollRestore) FE.cancelScrollRestore();
+    target.focus({ preventScroll: selector === null });
+  }
+
+  function reorderRow(listKey, from, to, focusSelector) {
+    if (from === to || to < 0 || toolbarDraftPending()) return;
+    var config = st().toolbarConfig, tab = st().activeTab;
+    function apply() {
+      if (config !== st().toolbarConfig || tab !== st().activeTab || toolbarDraftPending()) return;
+      var model = currentModel(), list = model[listKey], id = list[from];
+      if (from < 0 || from >= list.length || to >= list.length) return;
+      var run = list.slice(Math.min(from, to), Math.max(from, to) + 1);
+      if (run.every(function (item) { return item === id; })) return;
+      list.splice(to, 0, list.splice(from, 1)[0]);
+      commit(model, '已调整“' + (labelOf(id, model) || id) + '”的位置');
+      focusRow(listKey, to, focusSelector);
+    }
+    var editor = st().editorController;
+    if (editor && !editor.committing && FE.leaveKeyEditor) FE.leaveKeyEditor(apply);
+    else apply();
+  }
+
+  var cancelRowDrag = null;
+  function startRowDrag(event, handle, row, listKey, index) {
+    var host = row.parentNode;
+    if (cancelRowDrag || event.button !== 0 || event.isPrimary === false || !host || host.children.length < 2 || toolbarDraftPending()) return;
+    var pointer = event.pointerId, startX = event.clientX, startY = event.clientY;
+    var revision = st().documentRevision, tab = st().activeTab;
+    var started = false, marked = -1;
+    var rows = Array.prototype.slice.call(host.children);
+    var listeners = { pointermove: move, pointerup: end, pointercancel: cancel, keydown: escape };
+    function dropIndex(current) {
+      if (revision !== st().documentRevision || tab !== st().activeTab || row.parentNode !== host) return -1;
+      var hit = document.elementFromPoint(current.clientX, current.clientY);
+      while (hit && hit.parentNode !== host) hit = hit.parentNode;
+      return hit === row ? -1 : rows.indexOf(hit);
+    }
+    function mark(next) {
+      if (next === marked) return;
+      if (marked >= 0) rows[marked].classList.remove('tb-drop-before', 'tb-drop-after');
+      marked = next;
+      if (marked >= 0) rows[marked].classList.add(marked < index ? 'tb-drop-before' : 'tb-drop-after');
+    }
+    function move(current) {
+      if (current.pointerId !== pointer) return;
+      if (!started) {
+        if (Math.hypot(current.clientX - startX, current.clientY - startY) < 6) return;
+        started = true;
+        row.classList.add('tb-row-dragging');
+      }
+      if (current.cancelable) current.preventDefault();
+      mark(dropIndex(current));
+    }
+    function end(current) {
+      if (current.pointerId !== pointer) return;
+      var to = -1;
+      try { if (started) to = dropIndex(current); } finally { finish(); }
+      if (to >= 0) reorderRow(listKey, index, to, null);
+    }
+    function cancel(current) { if (current.pointerId === pointer) finish(); }
+    function escape(current) {
+      if (current.key !== 'Escape') return;
+      current.preventDefault();
+      current.stopPropagation();
+      finish();
+    }
+    function finish() {
+      cancelRowDrag = null;
+      mark(-1);
+      row.classList.remove('tb-row-dragging');
+      Object.keys(listeners).forEach(function (type) { document.removeEventListener(type, listeners[type], true); });
+      handle.removeEventListener('lostpointercapture', cancel);
+      if (window.removeEventListener) window.removeEventListener('blur', finish);
+      if (handle.hasPointerCapture && handle.hasPointerCapture(pointer)) handle.releasePointerCapture(pointer);
+    }
+    cancelRowDrag = finish;
+    Object.keys(listeners).forEach(function (type) { document.addEventListener(type, listeners[type], true); });
+    handle.addEventListener('lostpointercapture', cancel);
+    if (window.addEventListener) window.addEventListener('blur', finish);
+    if (event.cancelable) event.preventDefault();
+    try { if (handle.setPointerCapture) handle.setPointerCapture(pointer); } catch (error) {}
+  }
+
   function rowFor(id, model, listKey, idx) {
     var list = model[listKey];
+    var label = labelOf(id, model) || id;
     var bag = own(model.icons, id) ? model.icons[id] : {};
+    var alias = (FE.TOOLBAR_ICON_ALIAS || {})[id];
+    var aliasBag = alias && own(model.icons, alias) ? model.icons[alias] : null;
+    var hasStates = FE.toolbarIsTextService(id) || bag.activeIcon || (aliasBag && aliasBag.activeIcon);
     var preview = h('span', { class: 'tb-icon-pair' });
     function sample(active, slot, label) {
       var pick = FE.toolbarIconOf && id !== 'rime_switches' ? FE.toolbarIconOf(id, active, slot) : null;
@@ -128,62 +227,63 @@
       } else image.textContent = '字';
       return h('span', { class: 'tb-icon-state' + (active ? ' tb-icon-active' : ''),
         title: (label || (active ? '激活' : '常态')) + '图标样本' }, image,
-        h('small', {}, label || (active ? '激活' : '常态')));
+        hasStates ? h('small', {}, label || (active ? '激活' : '常态')) : null);
     }
     preview.appendChild(sample(false));
-    var alias = (FE.TOOLBAR_ICON_ALIAS || {})[id];
-    var aliasBag = alias && own(model.icons, alias) ? model.icons[alias] : null;
     if (FE.toolbarIsTextService(id)) {
       ['采集', '处理', '结果'].forEach(function (label, index) { preview.appendChild(sample(true, FE.TOOLBAR_ICON_FIELDS[index + 1], label)); });
     } else if (bag.activeIcon || (aliasBag && aliasBag.activeIcon)) preview.appendChild(sample(true));
     function move(delta) {
-      var to = idx + delta;
-      if (to < 0 || to >= list.length) return;
-      list.splice(idx, 1);
-      list.splice(to, 0, id);
-      commit(model, '已调整“' + labelOf(id, model) + '”的位置');
+      if (row.parentNode) reorderRow(listKey, idx, idx + delta, delta < 0 ? '.tb-move-up' : '.tb-move-down');
     }
     function remove() {
+      if (toolbarDraftPending()) return;
       list.splice(idx, 1);
-      commit(model, '已从工具栏移除“' + labelOf(id, model) + '”');
+      commit(model, '已从工具栏移除“' + label + '”');
+      focusRow(listKey, Math.min(idx, list.length - 1));
     }
     var pin;
     if (listKey === 'main' && (idx === 0 || idx === list.length - 1 || model.pins[id])) {
-      pin = h('select', { class: 'mini-select', 'aria-label': labelOf(id, model) + '的固定位置', 'data-tb-pin': id },
+      pin = h('select', { class: 'mini-select tb-pin', 'aria-label': label + '的固定位置', 'data-tb-pin': id },
         h('option', { value: '' }, '不固定'));
       if (idx === 0 || model.pins[id] === 'left') pin.appendChild(h('option', { value: 'left' }, '固定左侧'));
       if (idx === list.length - 1 || model.pins[id] === 'right') pin.appendChild(h('option', { value: 'right' }, '固定右侧'));
       pin.value = model.pins[id] || '';
       pin.addEventListener('change', function () {
+        if (toolbarDraftPending()) { pin.value = model.pins[id] || ''; return; }
         if (pin.value) model.pins[id] = pin.value; else delete model.pins[id];
         commit(model, '已更新固定位置');
+        focusRow(listKey, idx, '.tb-pin');
       });
     }
-    return h('div', { class: 'tb-row', 'data-tb-id': id },
-      preview,
-      h('span', { class: 'tb-name' }, labelOf(id, model)),
-      h('span', { class: 'tb-id' }, id),
-      h('span', { class: 'tb-icons' }, iconStateText(id, model)),
+    var handle = h('span', { class: 'tb-drag-handle', title: '拖动调整顺序', 'aria-hidden': 'true' }, '⠿');
+    var row = h('div', { class: 'tb-row', 'data-tb-id': id, role: 'group', tabindex: '-1', 'aria-label': label },
+      handle,
+      h('span', { class: 'tb-item' }, preview,
+        h('span', { class: 'tb-caption' }, h('span', { class: 'tb-name', title: id }, label),
+          h('span', { class: 'tb-id' }, id + ' · ' + iconStateText(id, model)))),
       pin,
       h('span', { class: 'tb-ops' },
         h('button', {
-          type: 'button', class: 'mini-button',
+          type: 'button', class: 'mini-button tb-move-up',
           disabled: idx <= 0 ? 'disabled' : null,
-          title: '上移',
+          title: '上移', 'aria-label': '上移 ' + label, 'data-tb-move': 'up',
           onclick: function (e) { e.stopPropagation(); move(-1); }
         }, '↑'),
         h('button', {
-          type: 'button', class: 'mini-button',
+          type: 'button', class: 'mini-button tb-move-down',
           disabled: idx >= list.length - 1 ? 'disabled' : null,
-          title: '下移',
+          title: '下移', 'aria-label': '下移 ' + label, 'data-tb-move': 'down',
           onclick: function (e) { e.stopPropagation(); move(1); }
         }, '↓'),
         h('button', {
           type: 'button', class: 'mini-button danger',
-          title: '从这个组里移除',
+          title: '从这个组里移除', 'aria-label': '移除 ' + label,
           onclick: function (e) { e.stopPropagation(); remove(); }
         }, '移除'),
-        h('button', { type:'button', class:'mini-button', onclick:function () { if (FE.openToolbarButton) FE.openToolbarButton(id, listKey); } }, '动作与图标')));
+        h('button', { type:'button', class:'mini-button', 'aria-label': label + '的动作与图标', onclick:function () { if (FE.openToolbarButton) FE.openToolbarButton(id, listKey); } }, '动作与图标')));
+    handle.addEventListener('pointerdown', function (event) { startRowDrag(event, handle, row, listKey, idx); });
+    return row;
   }
 
   function renderList(hostId, model, listKey) {
@@ -193,7 +293,7 @@
     var list = model[listKey];
     if (!list.length) {
       host.appendChild(h('div', { class: 'status' },
-        listKey === 'main' ? '主组是空的 —— 用上面的「加入工具栏」挑按钮。' : '展开组为空。'));
+        listKey === 'main' ? '主栏为空，Foxy 会显示内置主栏。可从上方加入按钮。' : '展开组为空。'));
       return;
     }
     list.forEach(function (id, index) { host.appendChild(rowFor(id, model, listKey, index)); });
@@ -249,23 +349,16 @@
     var ft = st().folderToolbar;
     if (ft && ft.name) {
       var cfg = st().toolbarConfig || {};
-      el.textContent = '当前：' + ft.name + '（主组 ' + ((cfg.main || []).length) +
-        ' 个按钮，展开组 ' + ((cfg.expanded || []).length) + ' 个）';
+      el.textContent = '主栏 ' + ((cfg.main || []).length) + ' 个按钮 · 展开组 ' + ((cfg.expanded || []).length) + ' 个';
       return;
     }
-    el.textContent = '当前用的是内置默认顺序；导入主题包里的工具栏 JSON 后会换成它的按钮与顺序。';
+    el.textContent = st().toolbarConfig ? '在内置工具栏基础上编辑' : '使用内置工具栏';
   }
 
   function renderPreviewStates() {
-    var source = $('tb-source');
-    if (!source || !source.parentNode) return;
-    var host = source.parentNode.querySelector('.tb-preview-states');
-    if (!host) {
-      host = h('div', { class: 'tb-preview-states' });
-      source.parentNode.appendChild(host);
-    }
+    var host = $('tb-preview-states');
+    if (!host) return;
     FE.clearEl(host);
-    host.appendChild(h('span', { class: 'dim' }, '激活态预览：'));
     [['size', '尺寸菜单'], ['one_hand', '单手模式'], ['voice', '语音输入'], ['toggle_key_sound', '按键音'], ['toggle_key_vibration', '振动']].forEach(function (item) {
       var input = h('input', { type: 'checkbox', 'data-tb-active': item[0] });
       input.checked = !!(st().toolbarPreviewActive || {})[item[0]];
@@ -282,11 +375,12 @@
     phase.value = st().toolbarServiceSlot || 'icon';
     phase.addEventListener('change', function () { st().toolbarServiceSlot = phase.value; if (FE.applyPreviewToolbar) FE.applyPreviewToolbar(); });
     host.appendChild(h('label', { class: 'mini-label' }, '文本处理 ', phase));
-    host.appendChild(h('small', { class: 'dim' }, '仅预览；分体状态跟随预览区的“分体”开关。'));
+    host.appendChild(h('small', { class: 'dim' }, '分体状态跟随预览区的“分体”开关。'));
   }
 
   FE.renderToolbarTab = function () {
     if (typeof document === 'undefined' || !$('tb-main')) return;
+    if (cancelRowDrag) cancelRowDrag();
     var model = currentModel();
     renderSource();
     if ($('tb-compat')) $('tb-compat').hidden = !FE.toolbarNeedsButtonConversion(source());
@@ -337,6 +431,8 @@
   FE.applyToolbarJson = function (text) {
     var result = FE.importToolbarText(text, (st().folderToolbar || {}).name || 'toolbar.json');
     setStatus(result.ok ? '已应用工具栏 JSON' : result.message, result.ok ? 'ok' : 'error');
+    var local = $('tb-json-status');
+    if (local) { local.textContent = result.ok ? '已应用' : result.message; local.className = 'status ' + (result.ok ? 'ok' : 'error'); }
     return !!result.ok;
   };
 
@@ -362,6 +458,7 @@
 
   if ($('tb-json')) {
     $('tb-json').addEventListener('input', function () {
+      if ($('tb-json-status')) $('tb-json-status').textContent = '';
       st().toolbarJsonDraft = this.value === FE.exportToolbarText() ? null : this.value;
       $('tb-json-discard').disabled = st().toolbarJsonDraft == null;
       if (FE.autosaveDraft) FE.autosaveDraft();
@@ -369,6 +466,7 @@
     $('tb-json-apply').addEventListener('click', function () { FE.applyToolbarJson($('tb-json').value); });
     $('tb-json-discard').addEventListener('click', function () {
       st().toolbarJsonDraft = null;
+      if ($('tb-json-status')) $('tb-json-status').textContent = '';
       FE.renderToolbarTab();
       if (FE.autosaveDraft) FE.autosaveDraft();
     });
@@ -436,6 +534,7 @@
   var resetBtn = $('tb-reset');
   if (resetBtn) {
     resetBtn.addEventListener('click', function () {
+      if (FE.readToolbarJsonDraft() != null) { setStatus('先应用或放弃工具栏 JSON 草稿，再恢复内置工具栏。', 'error'); return; }
       FE.resetToolbarConfig();
       setStatus('已回到内置默认顺序', '');
     });

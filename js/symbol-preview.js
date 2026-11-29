@@ -195,10 +195,7 @@ FE.symbolPreviewBox = function (unit, opts) {
  * opts.width / opts.units / opts.heightK 由 app.js 传入，用于把面板钉成
  * **与布局预览完全相同的尺寸**（见 FE.symbolPreviewBox）。
  *
- * 返回 { groups, selected, cells, multiLine, columns, notes }；
- *   · notes 是**说明文字的数组** —— 刻意**不**画进 host：
- *     用户要求这些说明移出键盘预览区（那里只该有"手机的样貌"），
- *     所以交回给 app.js 放进状态行。
+ * 返回 { groups, selected, cells, multiLine, columns, kind }。
  * 画不出时返回 null。 */
 FE.renderSymbolPreview = function (host, opts) {
   if (!host) return null;
@@ -225,7 +222,6 @@ FE.renderSymbolPreview = function (host, opts) {
   var groups = FE.symbolPreviewGroups(data);
   var multi = data.multiLine;
   var spec = FE.SYMBOL_PREVIEW_SPEC;
-  var notes = [];
 
   /* 选中分组：沿用 symbol-editor 的选中态（点预览里的分组也能切） */
   var sel = parseInt(FE.state && FE.state.symbolPreviewGroup, 10);
@@ -465,26 +461,10 @@ FE.renderSymbolPreview = function (host, opts) {
   var keepGroupTop = groupScrollByKind[data.kind] || 0;
   if (keepGroupTop > 0) listBox.scrollTop = keepGroupTop;
 
-  /* ---- 说明文字**不画进 host** ----
-   * host 就是键盘预览区（#preview-kb），那里只该有"手机的样貌"：
-   * 一堆说明文字挤在面板里，既挡住了用户想看的观感，也让"面板尺寸 = 布局预览尺寸"
-   * 这件事失效（文字会把盒子撑高）。所以这里只**组装**文字并随返回值交出去，
-   * 由 app.js 放进预览面板的**状态行**（键盘区外面）。 */
-  notes.push(h('div', null, '符号面板预览 · ',
-    h('code', null, FE.symbolKindMeta ? FE.symbolKindMeta(data.kind).label : data.kind),
-    ' · 分组 ' + groups.length + ' 个 · 当前「' + (cur.name || '（未命名）') + '」' +
-    cur.count + ' 条 · 每行 ' + cols + ' 格（' +
-    (multi ? '每行一项' : '每行六项') + '，文字单行自动缩小）'));
-  notes.push(h('div', null,
-    '左列 ' + spec.panelLeftColDp + 'dp 为分组列表与 ⌨/⌫；格子字号 ' + spec.cellFontSp +
-    'sp、圆角 ' + spec.cellCornerDp + 'dp；面板底与键盘底同色（key_border_enabled 联动）。' +
-    '面板尺寸与布局预览一致，分组区与符号区各自滚动（对齐 App 的两个 ScrollView）。' +
-    '⚠️ App 会在最前面插入运行时生成的「最近」分组，编辑器没有该状态，故预览不显示。'));
-
   return {
     groups: groups, selected: sel, cells: cellEls,
     multiLine: multi, columns: cols,
-    kind: data.kind, notes: notes
+    kind: data.kind
   };
 };
 

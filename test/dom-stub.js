@@ -522,8 +522,9 @@ function buildSkeleton() {
       el('div', { id: 'preview-toolbar', class: 'kbt', hidden: 'hidden' })));
   const pLegend = el('div', { class: 'preview-legend' },
     '角标说明：右上蓝色 = 长按提示 · 右上橙色 = 按住提示 · 底中 ⌄ = 长按弹出菜单 · 红色虚线框 = 引用无法解析 · 黄色框 = 选中按键');
-  previewPanel.append(pToolbar, pStage, pLegend, el('div', { id: 'preview-meta', class: 'status' }),
-    el('div', { id: 'batch-key-tools', class: 'batch-key-tools', 'aria-label': '批量编辑按键' }));
+  previewPanel.append(pToolbar, pStage, el('div', {class:'preview-footer'}, el('div', { id: 'preview-meta', class: 'status' }),
+    el('details', {class:'preview-legend-details'}, el('summary', null, '图例'), pLegend),
+    el('div', { id: 'batch-key-tools', class: 'batch-key-tools', 'aria-label': '批量编辑按键' })));
 
   /* 标签栏：6 个按钮（布局编辑 / 按键定义 / 动作与宏 / 弹出菜单 / 主题 / 符号面板）。
    * 弹出菜单、主题、符号面板是另外几类文档，视觉上有分隔（各自带专用类）。
@@ -538,8 +539,7 @@ function buildSkeleton() {
 
   /* 布局编辑面板：与 index.html 相同的卡片顺序与标题 */
   const tabLayout = el('section', { class: 'tabpanel' + ' active', id: 'tab-layout' });
-  const layoutCard = el('details', { class: 'card', open: 'open' },
-    el('summary', null, '布局编辑'));
+  const layoutCard = el('details', { class: 'card' }, el('summary', null, '布局结构'));
   layoutCard.append(
     el('div', { class: 'toolbar' },
       el('select', { id: 'layout-select', class: 'mini-select' }),
@@ -547,7 +547,7 @@ function buildSkeleton() {
       el('button', { id: 'layout-dup' }),
       el('button', { id: 'layout-rename' }),
       el('button', { id: 'layout-del' })),
-    el('div', { id: 'layout-settings', class: 'settings-block' },
+    el('details', { id: 'layout-settings', class: 'settings-block module-more' }, el('summary', null, '高度、边距与变体'),
         el('div', { id: 'ls-geometry-scope' }),
       el('input', { id: 'ls-height-p', type: 'number' }),
       el('input', { id: 'ls-height-landscape', type: 'number' }),
@@ -558,8 +558,8 @@ function buildSkeleton() {
       el('div', { id: 'layout-variants' })),
     el('div', { id: 'layout-sections' })
   );
-  const layoutJsonCard = el('details', { class: 'card', open: 'open' },
-    el('summary', null, '布局 JSON（实时同步；可直接编辑后“应用”）'),
+  const layoutJsonCard = el('details', { class: 'card' },
+    el('summary', null, '布局 JSON'),
     el('div', { class: 'toolbar' },
       el('button', { id: 'json-check' }),
       el('button', { id: 'json-apply' }),
@@ -569,18 +569,19 @@ function buildSkeleton() {
     el('textarea', { id: 'json-editor', class: 'json-editor' }),
     el('div', { id: 'json-status', class: 'status' }));
   const opCard = el('details', { class: 'card', open: 'open' },
-    el('summary', null, '布局与文件操作'));
+    el('summary', null, '布局文件'));
   opCard.append(
     el('div', { class: 'toolbar' },
-      el('button', { id: 'op-import' }),
-      el('button', { id: 'op-import-folder' }),
+      el('button', { id: 'op-import' }, '导入文件'),
+      el('button', { id: 'op-import-folder' }, '导入文件夹'),
       el('input', { id: 'op-import-file', type: 'file' }),
-      el('button', { id: 'op-export' }),
-      el('button', { id: 'op-export-defs' }),
+      el('button', { id: 'op-export' }, '导出布局'),
+      el('button', { id: 'op-export-defs' })),
+    el('details', {id:'layout-file-options', class:'module-more'}, el('summary', null, '示例与文件设置'),
       el('select', { id: 'op-example' }),
-      el('button', { id: 'op-load-example' })),
-    el('input', { id: 'op-author', type: 'text' }),
-    el('input', { id: 'op-type', type: 'checkbox' }),
+      el('button', { id: 'op-load-example' }),
+      el('input', { id: 'op-author', type: 'text' }), el('input', { id: 'op-type', type: 'checkbox' }),
+      el('div', { id: 'op-path-hint', class: 'status dim' })),
     el('div', { id: 'op-folder' },
       el('select', { id: 'op-folder-layout' }),
       el('button', { id: 'op-folder-load' })),
@@ -593,8 +594,7 @@ function buildSkeleton() {
       el('button', { id: 'op-folder-complete', class: 'mini-button attention' }, '选择文件夹…'),
       el('input', { id: 'op-import-dir-file', type: 'file' })),
     el('div', { id: 'op-folder-report' }),
-    el('div', { id: 'op-status', class: 'status' }),
-    el('div', { id: 'op-path-hint', class: 'status dim' })
+    el('div', { id: 'op-status', class: 'status' })
   );
   const wb = el('div', { class: 'workbench' }, el('div', { class: 'col-main' }, opCard, layoutCard, layoutJsonCard));
   tabLayout.appendChild(wb);
@@ -602,53 +602,40 @@ function buildSkeleton() {
   /* 按键定义面板（工具条与 index.html 保持同步：搜索组 + 新建组）
    * 搜索框外面包 .search-wrap（内含 ✕ 清空按钮），结构要与 index.html 一致 ——
    * 少了这层，测试里 $(...).parentNode.className 之类的结构断言就会对不上。 */
+  function definitionToolbar(section, label, searchHint, example) {
+    const fields = section + '-create-fields';
+    return el('div', { class: 'def-toolbar def-toolbar-create' },
+      el('div', { class: 'def-tool-group' },
+        el('span', { class: 'search-wrap' },
+          el('input', { id: section + '-filter', type: 'text', class:'mini-input', 'aria-label':'搜索' + label, placeholder:searchHint }),
+          el('button', { id: section + '-filter-clear', class: 'search-clear', hidden: 'hidden', 'aria-label':'清空搜索' }, '✕')),
+        el('button', { id: section + '-search', class:'mini-button' }, '搜索')),
+      el('button', { id: section + '-create', class:'mini-button', 'aria-label':'新建' + label, 'aria-expanded':'false', 'aria-controls':fields }, '新建'),
+      el('div', { id:fields, class: 'def-tool-group', hidden:'hidden' },
+        el('input', { id: section + '-new', type:'text', class:'mini-input', 'aria-label':label + '名称', placeholder:'名称，如 ' + example }),
+        el('button', { id: section + '-add', class:'mini-button primary' }, '创建')));
+  }
   const tabKeys = el('section', { class: 'tabpanel', id: 'tab-keys' });
   /* ⚠️ 用 append（可变参数）而不是 appendChild：按钮定义卡片与自定义图标卡片是
    * **两个并列的 details**，appendChild 只吃第一个参数，第二张卡片会被静默丢掉
    * ——那会让 #icons-list 在测试里根本不存在，renderIconsList 直接早退而看不出错。 */
   tabKeys.append(el('details', { class: 'card', open: 'open' },
-    el('div', { class: 'def-toolbar' },
-      el('div', { class: 'def-tool-group' },
-        el('span', { class: 'search-wrap' },
-          el('input', { id: 'keys-filter', type: 'text', placeholder: '搜索：名称 / 引用' }),
-          el('button', { id: 'keys-filter-clear', class: 'search-clear', hidden: 'hidden' }, '✕')),
-        el('button', { id: 'keys-search' }, '搜索')),
-      el('div', { class: 'def-tool-group' },
-        el('input', { id: 'keys-new', type: 'text', placeholder: '新按键定义名称，如 my.tab' }),
-        el('button', { id: 'keys-add' }, '+ 新建按键定义'))),
+    definitionToolbar('keys', '按键定义', '名称或引用', 'my.tab'),
     el('div', { id: 'keys-list' })),
-  el('details', { class: 'card', open: 'open' },
-    el('summary', null, '自定义图标（icons）'),
+  el('details', { class: 'card' },
+    el('summary', null, '自定义图标'),
     el('div', { class: 'def-toolbar' },
-      el('div', { class: 'def-tool-group' },
-        el('input', { id: 'icons-new', type: 'text', placeholder: '新图标名，如 foxy.heart' }),
-        el('button', { id: 'icons-add' }, '+ 新建自定义图标'))),
+      el('button', { id: 'icons-add', class:'mini-button', 'aria-label':'新建自定义图标', 'aria-haspopup':'dialog' }, '新建')),
     el('div', { id: 'icons-list' })));
 
   /* 动作与宏面板（与按键定义页同构：各自一组搜索、一组新建） */
   const tabActions = el('section', { class: 'tabpanel', id: 'tab-actions' });
   tabActions.append(
     el('details', { class: 'card', open: 'open' },
-      el('div', { class: 'def-toolbar' },
-        el('div', { class: 'def-tool-group' },
-          el('span', { class: 'search-wrap' },
-            el('input', { id: 'actions-filter', type: 'text', placeholder: '搜索：名称 / 动作内容' }),
-            el('button', { id: 'actions-filter-clear', class: 'search-clear', hidden: 'hidden' }, '✕')),
-          el('button', { id: 'actions-search' }, '搜索')),
-        el('div', { class: 'def-tool-group' },
-          el('input', { id: 'actions-new', type: 'text', placeholder: '新动作名称，如 editor.select_all' }),
-          el('button', { id: 'actions-add' }, '+ 新建动作'))),
+      definitionToolbar('actions', '动作', '名称或动作内容', 'editor.select_all'),
       el('div', { id: 'actions-list' })),
-    el('details', { class: 'card', open: 'open' },
-      el('div', { class: 'def-toolbar' },
-        el('div', { class: 'def-tool-group' },
-          el('span', { class: 'search-wrap' },
-            el('input', { id: 'macros-filter', type: 'text', placeholder: '搜索：名称 / 步骤内容' }),
-            el('button', { id: 'macros-filter-clear', class: 'search-clear', hidden: 'hidden' }, '✕')),
-          el('button', { id: 'macros-search' }, '搜索')),
-        el('div', { class: 'def-tool-group' },
-          el('input', { id: 'macros-new', type: 'text', placeholder: '新宏名称，如 delete_to_line_start' }),
-          el('button', { id: 'macros-add' }, '+ 新建宏'))),
+    el('details', { class: 'card' }, el('summary', null, '宏'),
+      definitionToolbar('macros', '宏', '名称或步骤内容', 'delete_to_line_start'),
       el('div', { id: 'macros-list' })));
 
   /* 弹出菜单面板（与 index.html 同样的卡片顺序与标题）：
@@ -660,28 +647,30 @@ function buildSkeleton() {
       el('div', { class: 'toolbar' },
         el('button', { id: 'popup-import' }),
         el('input', { id: 'popup-import-file', type: 'file' }),
-        el('button', { id: 'popup-export' }),
+        el('button', { id: 'popup-export' })),
+      el('div', { id: 'popup-status', class: 'status' }),
+      el('details', { class: 'module-more' }, el('summary', null, '示例、作者与安装位置'),
         el('select', { id: 'popup-example' }),
-        el('button', { id: 'popup-load-example' })),
-      el('input', { id: 'popup-author', type: 'text' }),
-      el('div', { id: 'popup-status', class: 'status' })),
-    el('details', { class: 'card', open: 'open' },
+        el('button', { id: 'popup-load-example' }),
+        el('input', { id: 'popup-author', type: 'text' }))),
+    el('details', { class: 'card' },
       el('summary', null, '弹出效果预览'), el('div', { id: 'popup-preview' })),
     el('details', { class: 'card', open: 'open' },
-      el('summary', null, '弹出菜单键定义（schemas）'),
+      el('summary', null, '弹出菜单键定义'),
       el('select', { id: 'popup-schema' }),
-      el('button', { id: 'popup-schema-add' }),
-      el('button', { id: 'popup-schema-del' }),
+      el('details', { class: 'module-more' }, el('summary', null, '管理方案'),
+        el('button', { id: 'popup-schema-add' }), el('button', { id: 'popup-schema-del' })),
       el('div', { id: 'popup-validation', class: 'status' }),
       el('div', { class: 'def-toolbar' },
         el('div', { class: 'def-tool-group' },
           el('span', { class: 'search-wrap' },
             el('input', { id: 'popup-filter', type: 'text', placeholder: '搜索：popupKey / 候选内容' }),
             el('button', { id: 'popup-filter-clear', class: 'search-clear', hidden: 'hidden' }, '✕')),
-          el('button', { id: 'popup-search' }, '搜索'))),
+          el('button', { id: 'popup-search' }, '搜索')),
+        el('div', { class: 'def-tool-group' }, el('input', { id: 'popup-new', type: 'text' }), el('button', { id: 'popup-add' }, '+ 添加按键'))),
       el('div', { id: 'popup-keys' })),
-    el('details', { class: 'card', open: 'open' },
-      el('summary', null, '弹出菜单 JSON（实时同步；可直接编辑后“应用”）'),
+    el('details', { class: 'card' },
+      el('summary', null, '弹出菜单 JSON'),
       el('div', { class: 'toolbar' },
         el('button', { id: 'popup-json-apply' }),
         el('button', { id: 'popup-json-format' })),
@@ -696,28 +685,31 @@ function buildSkeleton() {
       el('div', { class: 'toolbar' },
         el('button', { id: 'tb-import' }),
         el('input', { id: 'tb-import-file', type: 'file' }),
-        el('button', { id: 'tb-export' }),
-        el('button', { id: 'tb-reset' })),
+        el('button', { id: 'tb-export' })),
       el('div', { id: 'tb-source', class: 'status dim' }),
       el('div', { id: 'tb-compat', hidden:'hidden' }, el('button', {id:'tb-convert'})),
-      el('label', { class: 'check' }, el('input', { id: 'tb-preview', type: 'checkbox', checked: 'checked' }))),
+      el('div', { id: 'toolbar-file-status', class: 'file-save-status', role: 'status' }),
+      el('div', { id: 'tb-status', class: 'status' }),
+      el('details', { class: 'module-more' }, el('summary', null, '预览显示与激活状态'),
+        el('label', { class: 'check' }, el('input', { id: 'tb-preview', type: 'checkbox', checked: 'checked' })),
+        el('div', { id: 'tb-preview-states', class: 'tb-preview-states' })),
+      el('details', { class: 'module-more' }, el('summary', null, '恢复内置工具栏'), el('button', { id: 'tb-reset' }))),
     el('details', { class: 'card', open: 'open' },
-      el('summary', null, '出现哪些按钮'),
+      el('summary', null, '主栏按钮'),
       el('div', { class: 'toolbar' },
         el('select', { id: 'tb-add-select' }),
         el('select', { id: 'tb-add-group' }, el('option', { value: 'main' }, '主栏'), el('option', { value: 'expanded' }, '展开组')),
         el('button', { id: 'tb-add' }), el('button', { id: 'tb-create' })),
       el('div', { id: 'tb-main', class: 'tb-list' })),
-    el('details', { class: 'card', open: 'open' },
-      el('summary', null, '展开组'),
+    el('details', { class: 'card' },
+      el('summary', null, '展开组（键盘工具）'),
       el('div', { id: 'tb-expanded', class: 'tb-list' })),
-    el('details', { class: 'card', open: 'open' },
+    el('details', { class: 'card' },
       el('summary', null, '按钮名称'),
       el('div', { id: 'tb-labels' })),
-    el('details', { class: 'card', open: 'open' }, el('summary', null, '工具栏 JSON'),
-      el('button', { id: 'tb-json-apply' }), el('button', { id: 'tb-json-discard' }), el('textarea', { id: 'tb-json' })),
-      el('div', { id: 'toolbar-file-status', class: 'file-save-status', role: 'status' }),
-      el('div', { id: 'tb-status', class: 'status' }));
+    el('details', { class: 'card' }, el('summary', null, '工具栏 JSON'),
+      el('button', { id: 'tb-json-apply' }), el('button', { id: 'tb-json-discard' }), el('textarea', { id: 'tb-json' }),
+      el('div', { id: 'tb-json-status', class: 'status' }), el('details', { class: 'module-more' }, el('summary', null, '工具栏动作写法'))));
 
   /* 主题面板（与 index.html 同样的卡片顺序与标题）：
    * 主题文件 → 主题校验 → 槽位全局配色 → 键类型配色 → 主题 JSON（最下） */
@@ -728,39 +720,36 @@ function buildSkeleton() {
       el('div', { class: 'toolbar' },
         el('button', { id: 'th-import' }),
         el('input', { id: 'th-import-file', type: 'file' }),
-        el('button', { id: 'th-export' }),
-        el('select', { id: 'th-example' }),
-        el('button', { id: 'th-load-example' })),
+        el('button', { id: 'th-export' })),
       el('div', { class: 'form-row form-inline' },
         el('label', { class: 'mini-label' }, '主题名称'),
-        el('input', { id: 'th-name', type: 'text', class: 'mini-input' })),
-      el('div', { class: 'form-row form-inline' },
-        el('label', { class: 'mini-label' }, '作者 author'),
-        el('input', { id: 'th-author', type: 'text', class: 'mini-input' })),
-      el('select', { id: 'th-slot' }),
-      el('div', { id: 'th-status', class: 'status' })),
-    el('details', { class: 'card', open: 'open' },
-      el('summary', null, '主题校验'),
+        el('input', { id: 'th-name', type: 'text', class: 'mini-input' }), el('select', { id: 'th-slot' })),
+      el('div', { id: 'th-status', class: 'status' }),
+      el('details', { class: 'module-more' }, el('summary', null, '示例、作者与使用说明'),
+        el('select', { id: 'th-example' }), el('button', { id: 'th-load-example' }),
+        el('input', { id: 'th-author', type: 'text', class: 'mini-input' }))),
+    el('details', { class: 'card' },
+      el('summary', null, '主题校验 ', el('span', { id: 'th-validation-count' })),
       el('div', { id: 'th-validation', class: 'status' })),
     el('details', { class: 'card', open: 'open' },
       el('summary', null, '整体配色'),
       el('div', { id: 'th-colors' })),
-    el('details', { class: 'card', open: 'open' },
+    el('details', { class: 'card' },
       el('summary', null, '背景图片'),
       el('button', { id: 'th-image-pick' }), el('input', { id: 'th-image-files', type: 'file' }),
       el('div', { id: 'th-image-status' }), el('div', { id: 'th-backgrounds' })),
-    el('details', { class: 'card', open: 'open' },
+    el('details', { class: 'card' },
       el('summary', null, '按键分类配色'),
       el('div', { id: 'th-keytypes' })),
-    el('details', { class: 'card', open: 'open' },
-      el('summary', null, '主题 JSON（实时同步；可直接编辑后“应用”）'),
+    el('details', { class: 'card' },
+      el('summary', null, '主题 JSON'),
       el('div', { class: 'toolbar' },
         el('button', { id: 'th-json-apply' }),
         el('button', { id: 'th-json-format' })),
       el('textarea', { id: 'th-json', class: 'json-editor' }),
       el('div', { id: 'th-json-status', class: 'status' })),
     /* 工具栏图标与符号字体（仅预览，toolbar-preview.js / font-preview.js 接线） */
-    el('details', { class: 'card', open: 'open' },
+    el('details', { class: 'card' },
       el('summary', null, '工具栏图标与符号字体'),
       el('div', { class: 'toolbar' },
         el('button', { id: 'pt-toolbar-icons-pick' }),
@@ -772,7 +761,8 @@ function buildSkeleton() {
         el('button', { id: 'pt-font-pick' }),
         el('input', { id: 'pt-font-file', type: 'file' }),
         el('button', { id: 'pt-font-clear' })),
-      el('div', { id: 'pt-font-status', class: 'status' })));
+      el('div', { id: 'pt-font-status', class: 'status' }),
+      el('details', { class: 'module-more' }, el('summary', null, '图标匹配、字体格式与导出'))));
 
   /* 符号面板（symbol-editor.js 负责内容；这里只保证容器存在）。
    * 卡片顺序：符号面板文件 → 面板选项 → 分组与条目 → 符号面板 JSON（最下） */
@@ -784,11 +774,13 @@ function buildSkeleton() {
         el('button', { id: 'sym-import' }),
         el('input', { id: 'sym-import-file', type: 'file' }),
         el('button', { id: 'sym-export' }),
+        el('select', { id: 'sym-kind' })),
+      el('div', { id: 'sym-status', class: 'status' }),
+      el('div', { id: 'sym-checks', class: 'status' }),
+      el('details', { class: 'module-more' }, el('summary', null, '示例与安装位置'),
         el('select', { id: 'sym-example' }),
-        el('button', { id: 'sym-load-example' })),
-      el('select', { id: 'sym-kind' }),
-      el('div', { id: 'sym-status', class: 'status' })),
-    el('details', { class: 'card', open: 'open' },
+        el('button', { id: 'sym-load-example' }), el('div', { id: 'sym-install' }))),
+    el('details', { class: 'card' },
       el('summary', null, '面板选项'),
       el('input', { id: 'sym-multiline', type: 'checkbox' })),
     el('details', { class: 'card', open: 'open' },
@@ -803,27 +795,29 @@ function buildSkeleton() {
           el('input', { id: 'sym-new', type: 'text' }),
           el('button', { id: 'sym-add' }, '+ 新建分组'))),
       el('div', { id: 'sym-list' })),
-    el('details', { class: 'card', open: 'open' },
-      el('summary', null, '符号面板 JSON（实时同步；可直接编辑后“应用”）'),
+    el('details', { class: 'card' },
+      el('summary', null, '符号面板 JSON'),
       el('div', { class: 'toolbar' },
         el('button', { id: 'sym-json-apply' }),
         el('button', { id: 'sym-json-format' })),
       el('textarea', { id: 'sym-json', class: 'json-editor' }),
       el('div', { id: 'sym-json-status', class: 'status' })));
 
-  const workspace=el('div',{id:'editing-workspace',class:'editing-workspace'},previewPanel,tabs,el('aside',{id:'key-inspector',class:'key-inspector is-empty'}));
-  const navigator = el('nav', {class:'page-navigator'}, el('span',{id:'current-file'}), el('select',{id:'section-jump'}));
+  const navigator = el('nav', {class:'page-navigator'}, el('span',{id:'current-file',role:'status'}),
+    el('button',{id:'jump-json-draft', hidden:'hidden'},'查看草稿'), el('select',{id:'section-jump'}));
   [tabLayout,tabKeys,tabActions,tabPopup,tabToolbar,tabTheme,tabSymbols].forEach(panel => {
     panel.setAttribute('role', 'tabpanel');
     panel.setAttribute('aria-labelledby', panel.id.replace('tab-', 'nav-'));
   });
-  main.append(el('div',{id:'draft-recovery',hidden:'hidden'}),workspace,navigator,tabLayout,tabKeys,tabActions,tabPopup,tabToolbar,tabTheme,tabSymbols);
+  const workspace=el('div',{id:'editing-workspace',class:'editing-workspace'},previewPanel,el('div',{class:'workspace-navigation'},tabs,navigator),el('aside',{id:'key-inspector',class:'key-inspector is-empty'}));
+  main.append(el('div',{id:'draft-recovery',hidden:'hidden'}),workspace,tabLayout,tabKeys,tabActions,tabPopup,tabToolbar,tabTheme,tabSymbols);
   opCard.appendChild(el('div',{id:'layout-file-status'}));
-  layoutJsonCard.open=true;layoutJsonCard.id='layout-json-card';
-  const stateControls=el('details',{id:'preview-state-controls',class:'preview-control-group'},el('summary',null,'状态模拟',el('span',{id:'pt-state-summary'})));
+  layoutJsonCard.id='layout-json-card';
+  const stateControls=el('details',{id:'preview-state-controls',class:'preview-control-group'},el('summary',{'aria-describedby':'pt-state-summary'},'状态'));
   stateControls.appendChild(pToolbar.querySelector('.preview-toggles'));pToolbar.appendChild(stateControls);
-  const appearanceControls=el('details',{class:'preview-control-group'},el('summary',null,'预览外观'));
+  const appearanceControls=el('details',{id:'preview-appearance-controls',class:'preview-control-group'},el('summary',null,'预览外观'));
   appearanceControls.appendChild(pToolbar.querySelector('.preview-toggles-geom'));pToolbar.appendChild(appearanceControls);
+  pToolbar.appendChild(el('span',{id:'pt-state-summary',class:'preview-state-summary'}));
   /* 顶栏：标题（项目名 + 其后的仓库图标按钮）+ 右侧网页配色三图标按钮与常驻撤销/重做（与 index.html 保持同步） */
   const header = el('header', { class: 'topbar' });
   header.appendChild(el('div', { class: 'topbar-main' },
@@ -833,21 +827,21 @@ function buildSkeleton() {
           class: 'brand-link', id: 'repo-title-link',
           href: 'https://github.com/SandyYuR/foxy-see-me',
           target: '_blank', rel: 'noopener noreferrer'
-        }, '🦊 小狐狸 see me'),
-        el('a', {
-          class: 'repo-link repo-link-title', id: 'repo-link',
-          href: 'https://github.com/SandyYuR/foxy-see-me',
-          target: '_blank', rel: 'noopener noreferrer'
-        }, 'GitHub')),
-      el('div',{class:'topbar-subline'},el('h2', null, 'Foxy 键盘布局可视化编辑器'),el('div',{class:'workspace-draft-actions'},el('span',{id:'draft-save-status',class:'draft-save-status'}),el('button',{id:'workspace-reset',class:'workspace-reset-button'},'还原默认'),el('button',{id:'workspace-reset-undo',class:'workspace-reset-button',hidden:'hidden'},'撤回还原')))),
+        }, '🦊 小狐狸 see me')),
+      el('div',{class:'topbar-subline'},el('h2', null, '键盘布局编辑器'),el('span',{id:'draft-save-status',class:'draft-save-status'}))),
     el('div', { class: 'topbar-actions' },
-      el('div', { class: 'site-theme-group' },
+      el('button', { id: 'top-undo', class:'mini-button workbench-icon', disabled:'disabled', 'aria-label':'撤销' }),
+      el('button', { id: 'top-redo', class:'mini-button workbench-icon', disabled:'disabled', 'aria-label':'重做' }),
+      el('details', {id:'workspace-options', class:'workspace-options'}, el('summary', {'aria-label':'工作区选项'}),
+      el('div',{class:'workspace-options-body'},el('strong',null,'工作区选项'),
+        el('a',{id:'repo-link', href:'https://github.com/SandyYuR/foxy-see-me', target:'_blank', rel:'noopener noreferrer'},'项目与反馈'),
+        el('div', { class: 'site-theme-group' },
         el('button', { id: 'site-theme-auto', class: 'mini-button icon-only site-theme-btn active' }),
         el('button', { id: 'site-theme-light', class: 'mini-button icon-only site-theme-btn' }),
         el('button', { id: 'site-theme-dark', class: 'mini-button icon-only site-theme-btn' })),
-      el('span', { class: 'topbar-sep' }),
-      el('button', { id: 'top-undo', class: 'mini-button', disabled: 'disabled' }),
-      el('button', { id: 'top-redo', class: 'mini-button', disabled: 'disabled' }))));
+        el('a',{href:'./README.md', target:'_blank', rel:'noopener'},'使用说明'),
+        el('button',{id:'workspace-reset',class:'workspace-reset-button'},'还原默认'),
+        el('button',{id:'workspace-reset-undo',class:'workspace-reset-button',hidden:'hidden'},'撤回还原'))))));
   body.appendChild(header);
   body.appendChild(main);
   /* 浮动工具（与 index.html 保持同步）：右上撤销/重做、右下回到顶部。

@@ -185,6 +185,8 @@ require('./browser-harness').run(async ({ send, ev, ready, sleep, root, errors }
     FE.activateTab('tab-theme');
     FE.loadThemeProfileText(JSON.stringify({ type: 'foxy.keyboard-theme', name: '连续编辑',
       light: { wholeKeyboardImageTransform: { scale: 1 } }, dark: {} }));
+    const backgrounds = document.getElementById('th-backgrounds').closest('details');
+    if (!backgrounds.open) backgrounds.querySelector('summary').click();
     document.querySelector('[data-theme-field="wholeKeyboardImageTransform.scale"]').focus();
   });
   const fieldHistory = await page(() => FE.state.history.length);
